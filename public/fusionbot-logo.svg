@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="FusionBot">
+  <circle cx="256" cy="256" r="256" fill="#6E6CF5"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M159 146h200a46 46 0 0 1 46 46v82a46 46 0 0 1-46 46H219L113 392V192a46 46 0 0 1 46-46Z"/>
+    <path d="M175 210h170"/>
+    <path d="M175 262h115"/>
+  </g>
+</svg>

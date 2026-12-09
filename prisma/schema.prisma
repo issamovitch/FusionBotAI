@@ -1,0 +1,235 @@
+// FusionBot AI — Prisma schema
+// Requires the pgvector extension (`CREATE EXTENSION vector`) on the database.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+enum Role {
+  admin
+  agency
+}
+
+enum Plan {
+  plan1
+  plan2
+  plan3
+}
+
+enum BotStatus {
+  queued
+  crawling
+  ready
+  failed
+}
+
+enum MessageRole {
+  user
+  assistant
+  admin
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  passwordHash   String
+  role           Role
+  plan           Plan?
+  planSource     String?
+  hostedAiUntil  DateTime?
+  ownApiKeyEnc   String?
+  sessionVersion Int       @default(0)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  bots        Bot[]                @relation("AgencyBots")
+  resetTokens PasswordResetToken[]
+  usageMonths UsageMonth[]
+
+  @@index([role])
+}
+
+model Bot {
+  id              String    @id @default(cuid())
+  agencyId        String
+  name            String
+  welcomeMessage  String    @default("Hi! How can I help you today?")
+  color           String    @default("#6366f1")
+  avatarUrl       String?
+  sourceUrl       String?
+  systemPrompt    String?
+  publicId        String    @unique
+  demoExpiresAt   DateTime?
+  status          BotStatus @default(queued)
+  lastError       String?
+  crawlStartedAt  DateTime?
+  crawlFinishedAt DateTime?
+  pagesCrawled    Int       @default(0)
+  chunksCount     Int       @default(0)
+
+  // Chatbot configuration (dashboard form).
+  language             String  @default("en")
+  dialect              String?
+  model                String  @default("gemini-3.5-flash")
+  apiKey               String?
+  instructions         String?
+  fallbackMessage      String  @default("Sorry, I didn't get that. Could you rephrase your question?")
+  temperature          Float   @default(0.4)
+  maxOutputTokens      Int     @default(300)
+  messageHistoryLength Int     @default(20)
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  agency        User           @relation("AgencyBots", fields: [agencyId], references: [id], onDelete: Cascade)
+  contacts      Contact[]
+  chunks        Chunk[]
+  messages      Message[]
+  leads         Lead[]
+
+  @@index([agencyId])
+  @@index([status])
+}
+
+// Embeddings live in a pgvector column, so Prisma cannot read/write `embedding`:
+// all Chunk access goes through raw SQL (see scripts/worker.ts).
+model Chunk {
+  id        String                      @id @default(cuid())
+  botId     String
+  content   String
+  sourceUrl String?
+  embedding Unsupported("vector(1536)")
+  createdAt DateTime                    @default(now())
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId])
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  botId     String
+  channel   String   @default("web")
+  visitorId String
+  firstSeen DateTime @default(now())
+  lastSeen  DateTime @default(now())
+  ip        String?
+  userAgent String?
+  country   String?
+  firstName String?
+  lastName  String?
+  email     String?
+  phone     String?
+  language  String   @default("en")
+  gender    String?
+  notes     String?
+  avatarUrl String?
+
+  // Parsed from the user agent when the visitor is upserted.
+  browser         String?
+  browserVersion  String?
+  platform        String?
+  platformVersion String?
+  device          String?
+  isMobile        Boolean @default(false)
+  isTablet        Boolean @default(false)
+  isDesktop       Boolean @default(false)
+
+  bot      Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([botId, channel, visitorId])
+  @@index([botId, lastSeen])
+}
+
+model Message {
+  id        String      @id @default(cuid())
+  contactId String
+  botId     String
+  channel   String      @default("web")
+  role      MessageRole
+  content   String
+  parts     Json?
+  tokensIn  Int         @default(0)
+  tokensOut Int         @default(0)
+  senderName String?
+  createdAt DateTime    @default(now())
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  bot     Bot     @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([contactId, createdAt])
+  @@index([botId])
+}
+
+model Lead {
+  id      String   @id @default(cuid())
+  botId   String
+  name    String?
+  email   String?
+  phone   String?
+  note    String?
+  createdAt DateTime @default(now())
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId])
+  @@index([createdAt])
+}
+
+model UsageMonth {
+  id       String @id @default(cuid())
+  agencyId String
+  month    String
+  replies  Int    @default(0)
+
+  agency User @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, month])
+}
+
+model JvzooTxn {
+  id            String   @id @default(cuid())
+  // SHA-256 of the verified payload: JVZoo retries the exact same POST.
+  eventKey      String   @unique
+  verified      Boolean  @default(false)
+  // ctransaction is the JVZoo action (SALE, BILL, RFND, ...),
+  // ctransreceipt is the JVZoo payment id.
+  ctransaction  String   @default("")
+  ctransreceipt String   @default("")
+  cproditem     String   @default("")
+  ccustemail    String   @default("")
+  plan          Plan?
+  userId        String?
+  status        String   @default("received")
+  message       String?
+  attempts      Int      @default(1)
+  raw           Json
+  createdAt     DateTime @default(now())
+
+  @@index([ccustemail])
+  @@index([ctransaction])
+  @@index([createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
