@@ -1,3 +1,5 @@
+import NextTopLoader from "nextjs-toploader";
+
 import { Logo } from "@/components/logo";
 
 const HIGHLIGHTS = [
@@ -22,6 +24,12 @@ export default function AuthLayout({
 }) {
   return (
     <div className="flex min-h-screen flex-1 flex-col lg:flex-row">
+      <NextTopLoader
+        color="#4f46e5"
+        height={3}
+        showSpinner={false}
+        shadow="0 0 10px #4f46e5,0 0 5px #4f46e5"
+      />
       <aside className="relative hidden overflow-hidden bg-slate-950 p-12 text-white lg:flex lg:w-[46%] lg:flex-col lg:justify-between">
         <div className="auth-grid absolute inset-0 opacity-60" />
         <div className="pointer-events-none absolute -left-32 top-1/4 h-[28rem] w-[28rem] rounded-full bg-brand-600/30 blur-3xl" />

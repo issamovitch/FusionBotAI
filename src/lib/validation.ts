@@ -106,7 +106,8 @@ const dataUrl = z
   );
 
 /** Chatbot settings tab. The API key is optional; blank keeps the saved one. */
-export const chatbotConfigSchema = z.object({  name: z
+export const chatbotConfigSchema = z.object({
+  name: z
     .string()
     .trim()
     .min(1, "Chatbot name is required")
@@ -121,8 +122,20 @@ export const chatbotConfigSchema = z.object({  name: z
     .union([z.literal(""), z.string().trim().max(20)])
     .optional()
     .default(""),
-  model: z.string().trim().min(1).max(40).default("gemini-3.5-flash"),
+  /** Access option chosen in Configurations. */
+  aiAccess: z
+    .union([z.literal(""), z.enum(["free", "openai", "gemini", "zai"])])
+    .optional()
+    .default(""),
+  /** Resolved to the cheapest catalog model when missing. */
+  aiProvider: z
+    .union([z.literal(""), z.enum(["gemini", "openai", "zai"])])
+    .optional()
+    .default(""),
+  model: z.string().trim().max(80).optional().default(""),
   apiKey: z.string().trim().max(300, "API key is too long").optional(),
+  /** Explicitly forget the saved key (e.g. switching provider). */
+  removeApiKey: z.boolean().optional().default(false),
   instructions: z
     .string()
     .max(300_000, "System instructions are limited to 300,000 characters")
@@ -180,6 +193,21 @@ export const contactSchema = z.object({
     .regex(/^[a-z]{2}$/, "Invalid language")
     .optional(),
   avatarUrl: dataUrl.optional().default(""),
+  /** Custom attribute values keyed by ContactAttribute.id. */
+  customFields: z
+    .record(z.string().max(64), z.string().trim().max(2000))
+    .optional()
+    .default({}),
+});
+
+/** Agency-defined extra field shown on the contact page. */
+export const contactAttributeSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Attribute name is required")
+    .max(60, "Attribute name is too long"),
+  type: z.enum(["text", "email", "phone", "number"]).default("text"),
 });
 
 /** Admin reply from the dashboard. */

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Modal } from "@/components/ui/modal";
 import {
@@ -13,6 +13,8 @@ import {
   IconX,
 } from "@/components/ui/icons";
 import { languageName, type ContactRow } from "@/lib/contacts";
+import { useRealtime } from "@/lib/realtime/use-realtime";
+import { playMessageSound } from "@/lib/sound";
 import { toastSuccess } from "@/lib/toast";
 
 function relativeTime(value: string): string {
@@ -56,9 +58,10 @@ export function ContactsTable({
   const [refreshing, setRefreshing] = useState(false);
   const [deleting, setDeleting] = useState<ContactRow | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  async function refresh() {
-    setRefreshing(true);
+  async function refresh(silent = false) {
+    if (!silent) setRefreshing(true);
     setError(null);
     try {
       const response = await fetch(`/api/chatbots/${chatbotId}/contacts`);
@@ -76,9 +79,30 @@ export function ContactsTable({
     } catch {
       setError("Network error. Please try again.");
     } finally {
-      setRefreshing(false);
+      if (!silent) setRefreshing(false);
     }
   }
+
+  // A visitor writing (or an admin replying) publishes a contact-list event;
+  // coalesce bursts of messages into a single refetch.
+  useRealtime({
+    tokenUrl: `/api/realtime/token?botId=${encodeURIComponent(chatbotId)}`,
+    onEvent: (event) => {
+      if (event.type === "contacts" && event.role === "user") {
+        playMessageSound();
+      }
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(() => {
+        void refresh(true);
+      }, 400);
+    },
+  });
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    };
+  }, []);
 
   function handleDeleted(id: string) {
     setContacts((current) => current.filter((row) => row.id !== id));
@@ -91,7 +115,7 @@ export function ContactsTable({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={refresh}
+            onClick={() => refresh()}
             disabled={refreshing}
             className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-70"
           >

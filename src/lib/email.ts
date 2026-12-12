@@ -61,3 +61,130 @@ export function sendPasswordResetEmail(to: string, resetUrl: string) {
 
   return send(to, "Reset your FusionBot AI password", text, html);
 }
+
+function appBaseUrl() {
+  return (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+}
+
+function dashboardUrl(botId: string) {
+  return `${appBaseUrl()}/dashboard/chatbots/${botId}`;
+}
+
+function alertHtml({
+  title,
+  body,
+  botName,
+  botId,
+  action,
+}: {
+  title: string;
+  body: string;
+  botName: string;
+  botId: string;
+  action: string;
+}) {
+  return `
+    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;color:#111827">
+      <h2 style="margin:0 0 16px;font-size:20px">${title}</h2>
+      <p style="margin:0 0 8px;color:#4b5563;line-height:1.5">${body}</p>
+      <p style="margin:0 0 24px;color:#111827;font-weight:600">${botName}</p>
+      <a href="${dashboardUrl(botId)}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">
+        ${action}
+      </a>
+      <p style="margin:24px 0 0;color:#6b7280;font-size:13px;line-height:1.5">
+        You are receiving this because you own this chatbot on FusionBot AI.
+      </p>
+    </div>
+  `;
+}
+
+/** 80% or 100% of the monthly free AI replies for one chatbot. */
+export function sendFreeUsageEmail(
+  to: string,
+  {
+    level,
+    botName,
+    botId,
+    used,
+    cap,
+    resetsLabel,
+  }: {
+    level: 80 | 100;
+    botName: string;
+    botId: string;
+    used: number;
+    cap: number;
+    resetsLabel: string;
+  },
+) {
+  const reached = level === 100;
+  const title = reached
+    ? "Free AI replies used up"
+    : "80% of free AI replies used";
+  const body = reached
+    ? `This chatbot used ${used} of ${cap} free AI replies. AI answers now use the fallback message until the quota resets on ${resetsLabel}, or you add your own API key for unlimited replies. Workflows and keyword replies keep working.`
+    : `This chatbot used ${used} of ${cap} free AI replies. At ${cap} AI answers switch to the fallback message until the quota resets on ${resetsLabel}. Add your own API key any time for unlimited replies.`;
+  const text = [
+    title,
+    "",
+    `Chatbot: ${botName}`,
+    `Used: ${used} / ${cap} free AI replies`,
+    `Resets: ${resetsLabel}`,
+    reached
+      ? "AI answers now use the fallback message. Workflows and keyword replies keep working."
+      : `At ${cap}, AI answers switch to the fallback message.`,
+    "",
+    `Open the chatbot: ${dashboardUrl(botId)}`,
+  ].join("\n");
+
+  return send(
+    to,
+    `${title} · ${botName}`,
+    text,
+    alertHtml({
+      title,
+      body,
+      botName,
+      botId,
+      action: "Open chatbot settings",
+    }),
+  );
+}
+
+/** An own-key chatbot whose saved key failed on the last request. */
+export function sendAiKeyFailureEmail(
+  to: string,
+  {
+    botName,
+    botId,
+    message,
+  }: {
+    botName: string;
+    botId: string;
+    message: string;
+  },
+) {
+  const title = "Your chatbot's API key failed";
+  const body = `The saved API key for this chatbot failed on the last request. Until it works again, visitors receive the fallback message. ${message}`;
+  const text = [
+    title,
+    "",
+    `Chatbot: ${botName}`,
+    message,
+    "",
+    `Update the key: ${dashboardUrl(botId)}`,
+  ].join("\n");
+
+  return send(
+    to,
+    `${title} · ${botName}`,
+    text,
+    alertHtml({
+      title,
+      body,
+      botName,
+      botId,
+      action: "Update the key",
+    }),
+  );
+}

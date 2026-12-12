@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { after, NextResponse } from "next/server";
 
 import { apiUser, jsonError } from "@/lib/auth-guard";
+import { DEFAULT_AI_ACCESS, defaultAiSelection } from "@/lib/ai/models";
 import { crawlBot } from "@/lib/bots/crawl-bot";
 import { assertPublicUrl, UnsafeUrlError } from "@/lib/crawl/ssrf";
 import { db } from "@/lib/db";
@@ -84,6 +85,7 @@ export async function POST(request: Request) {
   }
 
   const publicId = randomBytes(9).toString("base64url");
+  const defaultAi = defaultAiSelection();
 
   const bot = await db.bot.create({
     data: {
@@ -93,6 +95,9 @@ export async function POST(request: Request) {
       publicId,
       status: "crawling",
       crawlStartedAt: new Date(),
+      aiAccess: DEFAULT_AI_ACCESS,
+      aiProvider: defaultAi.provider,
+      model: defaultAi.model,
     },
     select: BOT_FIELDS,
   });

@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { apiUser, jsonError } from "@/lib/auth-guard";
 import { findOwnedBot } from "@/lib/chatbots";
 import { db } from "@/lib/db";
+import { broadcastMessage } from "@/lib/realtime/events";
+import type { RealtimeMessage } from "@/lib/realtime/types";
 import { adminMessageSchema, firstIssue } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +62,22 @@ export async function POST(request: Request, { params }: Params) {
     data: { lastSeen: now },
   });
 
+  const event: RealtimeMessage = {
+    id: message.id,
+    role: "admin",
+    content: message.content,
+    senderName: message.senderName,
+    createdAt: message.createdAt.toISOString(),
+    tokensIn: 0,
+    tokensOut: 0,
+  };
+
+  await broadcastMessage({
+    botId,
+    contactId: contact.id,
+    message: event,
+  });
+
   return NextResponse.json({
     ok: true,
     message: {
@@ -68,6 +86,8 @@ export async function POST(request: Request, { params }: Params) {
       content: message.content,
       senderName: message.senderName,
       createdAt: message.createdAt.toISOString(),
+      tokensIn: 0,
+      tokensOut: 0,
     },
   });
 }

@@ -1,8 +1,20 @@
 import { NextResponse } from "next/server";
 
+import {
+  validateProviderKey,
+} from "@/lib/ai/bot";
+import {
+  aiAccessOption,
+  isAiAccess,
+  providerLabel,
+  resolveAiAccess,
+  selectionForAccess,
+  type AiAccess,
+} from "@/lib/ai/models";
 import { apiUser, jsonError } from "@/lib/auth-guard";
 import { CHATBOT_SELECT, toChatbotRow } from "@/lib/chatbots";
 import { db } from "@/lib/db";
+import { encryptSecret } from "@/lib/secrets";
 import {
   chatbotConfigSchema,
   chatbotSchema,
@@ -55,6 +67,61 @@ export async function PATCH(request: Request, { params }: Params) {
     if (!parsed.success) return jsonError(firstIssue(parsed.error), 400);
     const data = parsed.data;
 
+    const access: AiAccess = isAiAccess(data.aiAccess)
+      ? data.aiAccess
+      : isAiAccess(existing.aiAccess)
+        ? existing.aiAccess
+        : resolveAiAccess(
+            existing.aiAccess,
+            existing.apiKeyProvider,
+            Boolean(existing.apiKey),
+          );
+
+    const selection = selectionForAccess(access);
+    const provider = selection.provider;
+    const model = selection.model;
+    const option = aiAccessOption(access);
+
+    let apiKey: string | null | undefined;
+    let apiKeyProvider: string | null | undefined;
+
+    if (access === "free") {
+      // Free mode always uses the platform OpenAI key; no agency key stays.
+      apiKey = null;
+      apiKeyProvider = null;
+    } else if (data.apiKey) {
+      // Cheap generation call: only a key that works for this provider and
+      // model is encrypted and saved.
+      const validation = await validateProviderKey({
+        provider,
+        model,
+        apiKey: data.apiKey,
+      });
+      if (!validation.ok) return jsonError(validation.error, 400);
+
+      try {
+        apiKey = encryptSecret(data.apiKey);
+      } catch {
+        return jsonError(
+          "ENCRYPTION_KEY is not configured on the server, so the API key cannot be stored securely.",
+          500,
+        );
+      }
+      apiKeyProvider = provider;
+    } else if (
+      !(existing.apiKey && existing.apiKeyProvider === provider)
+    ) {
+      // An own-key option requires a key; blank only keeps an existing key of
+      // the exact same provider.
+      const label = option.keyLabel ?? providerLabel(provider);
+      return jsonError(`Enter your ${label} API key to use this option.`, 400);
+    }
+
+    const choiceChanged =
+      access !== existing.aiAccess ||
+      provider !== existing.aiProvider ||
+      model !== existing.model;
+
     const chatbot = await db.bot.update({
       where: { id: existing.id },
       data: {
@@ -62,9 +129,16 @@ export async function PATCH(request: Request, { params }: Params) {
         welcomeMessage: data.welcomeMessage,
         language: data.language,
         dialect: data.dialect ? data.dialect : null,
-        model: data.model,
+        aiAccess: access,
+        aiProvider: provider,
+        model,
         // A blank key keeps the stored one; the secret is never sent back.
-        ...(data.apiKey ? { apiKey: data.apiKey } : {}),
+        ...(apiKey !== undefined
+          ? { apiKey, apiKeyProvider: apiKeyProvider ?? null }
+          : {}),
+        ...(data.apiKey || choiceChanged
+          ? { lastAiError: null, lastAiErrorAt: null }
+          : {}),
         instructions: data.instructions || null,
         fallbackMessage: data.fallbackMessage,
         temperature: data.temperature,

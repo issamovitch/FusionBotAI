@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 
 import { Prisma } from "@prisma/client";
 
-import { embedTexts, toVectorLiteral } from "@/lib/ai/embeddings";
+import { embedTexts } from "@/lib/ai";
+import { toVectorLiteral } from "@/lib/ai/embeddings";
 import { crawlSite } from "@/lib/crawl";
 import { chunksForPage } from "@/lib/crawl/chunk";
 import { db } from "@/lib/db";

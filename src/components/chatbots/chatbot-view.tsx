@@ -5,15 +5,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { ContactsTable } from "@/components/chatbots/contacts-table";
+import { ShareDialog } from "@/components/chatbots/share-dialog";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { FlagSelect } from "@/components/ui/flag-select";
-import { Modal } from "@/components/ui/modal";
 import {
   IconArrowLeft,
   IconCheck,
   IconCode,
-  IconCopy,
-  IconExternal,
   IconSettings,
   IconShare,
   IconUpload,
@@ -21,6 +19,11 @@ import {
 } from "@/components/ui/icons";
 import type { ChatbotRow, ChatbotStatus } from "@/lib/chatbots";
 import type { ContactRow } from "@/lib/contacts";
+import {
+  AI_ACCESS_OPTIONS,
+  aiAccessOption,
+  type AiAccess,
+} from "@/lib/ai/models";
 import { toastSuccess } from "@/lib/toast";
 
 const LANGUAGES = [
@@ -417,7 +420,8 @@ type ConfigForm = {
   welcomeMessage: string;
   language: string;
   dialect: string;
-  model: string;
+  /** Free (included) or one of the own-key providers. */
+  aiAccess: AiAccess;
   apiKey: string;
   instructions: string;
   fallbackMessage: string;
@@ -435,7 +439,7 @@ function toForm(chatbot: ChatbotRow): ConfigForm {
     welcomeMessage: chatbot.welcomeMessage,
     language: chatbot.language,
     dialect: chatbot.dialect ?? "",
-    model: chatbot.model,
+    aiAccess: chatbot.aiAccess,
     apiKey: "",
     instructions: chatbot.instructions ?? DEFAULT_INSTRUCTIONS,
     fallbackMessage: chatbot.fallbackMessage,
@@ -462,6 +466,15 @@ function ConfigurationsPanel({
   const [saving, setSaving] = useState(false);
 
   const isArabic = form.language === "ar";
+  const accessOption = aiAccessOption(form.aiAccess);
+  const savedKeyForAccess =
+    chatbot.hasApiKey && chatbot.apiKeyProvider === form.aiAccess;
+  const usage = chatbot.freeUsage;
+  const usageBarColor = usage.limitReached
+    ? "bg-red-500"
+    : usage.alertLevel >= 80
+      ? "bg-amber-500"
+      : "bg-brand-600";
 
   function update<K extends keyof ConfigForm>(key: K, value: ConfigForm[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -549,6 +562,53 @@ function ConfigurationsPanel({
 
   return (
     <form onSubmit={submit} className="space-y-5">
+      {chatbot.lastAiError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          <p className="font-semibold">
+            This chatbot&apos;s saved API key failed on the last request.
+          </p>
+          <p className="mt-1">{chatbot.lastAiError}</p>
+          {chatbot.lastAiErrorAt && (
+            <p className="mt-1 text-xs text-amber-700">
+              Last failure:{" "}
+              {new Date(chatbot.lastAiErrorAt)
+                .toISOString()
+                .replace("T", " ")
+                .slice(0, 16)}{" "}
+              UTC
+            </p>
+          )}
+          <p className="mt-1 text-xs text-amber-700">
+            Visitors get your fallback message until the key works again. Enter
+            a valid key below.
+          </p>
+        </div>
+      )}
+
+      {form.aiAccess === "free" && usage.alertLevel >= 80 && (
+        <div
+          role="alert"
+          className={`rounded-xl border px-4 py-3 text-sm ${
+            usage.limitReached
+              ? "border-red-200 bg-red-50 text-red-900"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <p className="font-semibold">
+            {usage.limitReached
+              ? "Free limit reached."
+              : `You've used ${usage.percent}% of this chatbot's free AI replies.`}
+          </p>
+          <p className="mt-1 text-xs">
+            {usage.used} / {usage.cap} used · resets {usage.resetsLabel}. Add
+            your own API key for unlimited replies.
+          </p>
+        </div>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-3">
         <label className="block">
           <span className={labelClass}>Chatbot Name</span>
@@ -605,25 +665,85 @@ function ConfigurationsPanel({
         <label className="block">
           <span className={labelClass}>Model</span>
           <select
-            value={form.model}
-            onChange={(event) => update("model", event.target.value)}
+            value={form.aiAccess}
+            onChange={(event) =>
+              update("aiAccess", event.target.value as AiAccess)
+            }
             className={inputClass}
           >
-            <option value="gemini-3.5-flash">Gemini 3.5 Flash</option>
+            {AI_ACCESS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </label>
 
-        <label className="block">
-          <span className={labelClass}>API Key</span>
-          <input
-            type="password"
-            value={form.apiKey}
-            onChange={(event) => update("apiKey", event.target.value)}
-            autoComplete="off"
-            placeholder={chatbot.hasApiKey ? "Saved — leave blank to keep" : "sk-…"}
-            className={inputClass}
-          />
-        </label>
+        {form.aiAccess === "free" ? (
+          <div className="sm:col-span-1 xl:col-span-1">
+            <span className={labelClass}>Free AI replies</span>
+            <div className="rounded-lg border border-zinc-300 bg-white px-3 py-2.5 shadow-sm">
+              <div className="flex items-center justify-between gap-3 text-sm text-zinc-700">
+                <span>
+                  <strong className="font-semibold">{usage.used}</strong> /{" "}
+                  {usage.cap} free AI replies this month
+                </span>
+                <span className="shrink-0 text-xs text-zinc-500">
+                  resets {usage.resetsLabel}
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-200">
+                <div
+                  className={`h-full rounded-full transition-all ${usageBarColor}`}
+                  style={{ width: `${Math.max(2, usage.percent)}%` }}
+                />
+              </div>
+            </div>
+            <p
+              className={`mt-1 text-xs ${
+                usage.limitReached
+                  ? "font-semibold text-red-600"
+                  : usage.alertLevel >= 80
+                    ? "text-amber-700"
+                    : "text-zinc-500"
+              }`}
+            >
+              {usage.limitReached
+                ? "Free limit reached. Add your own API key for unlimited replies."
+                : "Only AI replies count. Workflows and keyword replies are always included."}
+            </p>
+          </div>
+        ) : (
+          <div className="sm:col-span-1 xl:col-span-1">
+            <span className={labelClass}>API Key</span>
+            <input
+              type="password"
+              value={form.apiKey}
+              onChange={(event) => update("apiKey", event.target.value)}
+              autoComplete="off"
+              required={!savedKeyForAccess}
+              placeholder={
+                savedKeyForAccess
+                  ? `Saved (${chatbot.apiKeyMask ?? "••••"}) — leave blank to keep`
+                  : `Paste your ${accessOption.keyLabel ?? "API"} key`
+              }
+              className={inputClass}
+            />
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+              {savedKeyForAccess ? (
+                <span>
+                  Stored encrypted · {chatbot.apiKeyMask ?? "••••"}
+                </span>
+              ) : (
+                <span>Required for this option</span>
+              )}
+              <span className="font-semibold text-emerald-700">
+                Unlimited AI replies
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">{accessOption.keyHelp}</p>
+          </div>
+        )}
 
         <div>
           <span className={labelClass}>Language</span>
@@ -767,99 +887,6 @@ function ConfigurationsPanel({
   );
 }
 
-
-function ShareDialog({
-  title,
-  description,
-  value,
-  openHref,
-  onClose,
-}: {
-  title: string;
-  description: string;
-  value: string;
-  openHref?: string;
-  onClose: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      toastSuccess("Copied to clipboard.");
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      const area = document.createElement("textarea");
-      area.value = value;
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      try {
-        document.execCommand("copy");
-        setCopied(true);
-        toastSuccess("Copied to clipboard.");
-        window.setTimeout(() => setCopied(false), 2000);
-      } catch {
-        /* the code stays selectable if the clipboard is blocked */
-      }
-      document.body.removeChild(area);
-    }
-  }
-
-  return (
-    <Modal onClose={onClose} labelledBy="chatbot-snippet-title" widthClass="max-w-xl">
-      <div className="flex items-start justify-between gap-4 border-b border-zinc-200 px-5 py-4">
-        <div>
-          <h2
-            id="chatbot-snippet-title"
-            className="text-base font-semibold text-zinc-900"
-          >
-            {title}
-          </h2>
-          <p className="mt-0.5 text-sm text-zinc-500">{description}</p>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
-        >
-          <IconX />
-        </button>
-      </div>
-
-      <div className="space-y-4 px-5 py-5">
-        <pre className="overflow-x-auto rounded-lg bg-zinc-950 px-4 py-3.5 text-xs leading-relaxed text-zinc-100">
-          <code>{value}</code>
-        </pre>
-
-        <div className="flex flex-wrap justify-end gap-2">
-          {openHref && (
-            <Link
-              href={openHref}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-700 no-underline shadow-sm transition hover:bg-zinc-50"
-            >
-              <IconExternal />
-              Open page
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={copy}
-            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
-          >
-            {copied ? <IconCheck /> : <IconCopy />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
 
 function EmptyPanel({ title }: { title: string }) {
   return (

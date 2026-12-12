@@ -36,6 +36,33 @@ enum MessageRole {
   admin
 }
 
+enum WorkflowTriggerType {
+  conversation_start
+  intent
+  keyword
+}
+
+enum WorkflowKeywordMode {
+  contains
+  exact
+}
+
+enum WorkflowStepType {
+  message
+  ask
+  condition
+  goto
+  end
+}
+
+enum WorkflowRunStatus {
+  running
+  waiting
+  completed
+  failed
+  cancelled
+}
+
 model User {
   id             String    @id @default(cuid())
   email          String    @unique
@@ -78,8 +105,19 @@ model Bot {
   // Chatbot configuration (dashboard form).
   language             String  @default("en")
   dialect              String?
-  model                String  @default("gemini-3.5-flash")
+  // Nullable for rows created before the model catalog existed. The resolver
+  // (and the 2026-12-12 migration) maps missing/removed values onto the
+  // cheapest model in `src/lib/ai/models.ts`.
+  aiProvider           String?
+  model                String?
+  // Access option chosen in Configurations: "free" (platform OpenAI key),
+  // or the provider of the agency's own saved key ("openai" / "gemini" / "zai").
+  aiAccess             String  @default("free")
+  // Agency key, encrypted with ENCRYPTION_KEY. Never sent to the browser.
   apiKey               String?
+  apiKeyProvider       String?
+  lastAiError          String?
+  lastAiErrorAt        DateTime?
   instructions         String?
   fallbackMessage      String  @default("Sorry, I didn't get that. Could you rephrase your question?")
   temperature          Float   @default(0.4)
@@ -94,9 +132,31 @@ model Bot {
   chunks        Chunk[]
   messages      Message[]
   leads         Lead[]
+  workflows     Workflow[]
+  workflowRuns  WorkflowRun[]
+  contactAttributes ContactAttribute[]
+  aiUsage       BotAiUsage[]
 
   @@index([agencyId])
   @@index([status])
+}
+
+/// One row per free-access bot and rolling month (anchored to Bot.createdAt).
+model BotAiUsage {
+  id         String   @id @default(cuid())
+  botId      String
+  /// ISO start date of the window, e.g. "2026-12-14".
+  period     String
+  replies    Int      @default(0)
+  alert80At  DateTime?
+  alert100At DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, period])
+  @@index([botId])
 }
 
 // Embeddings live in a pgvector column, so Prisma cannot read/write `embedding`:
@@ -143,11 +203,32 @@ model Contact {
   isTablet        Boolean @default(false)
   isDesktop       Boolean @default(false)
 
+  /// Values of this bot's custom attributes, keyed by ContactAttribute.id.
+  customFields Json @default("{}")
+
   bot      Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
   messages Message[]
 
+  workflowRuns WorkflowRun[]
+
   @@unique([botId, channel, visitorId])
   @@index([botId, lastSeen])
+}
+
+/// Extra contact fields an agency defines per chatbot (e.g. "Company").
+model ContactAttribute {
+  id        String   @id @default(cuid())
+  botId     String
+  name      String
+  key       String
+  type      String   @default("text")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, key])
+  @@index([botId])
 }
 
 model Message {
@@ -160,6 +241,10 @@ model Message {
   parts     Json?
   tokensIn  Int         @default(0)
   tokensOut Int         @default(0)
+  /** Provider model id that produced this answer (assistant messages). */
+  aiModel   String?
+  /** True only when an AI model generated this assistant reply (free quota). */
+  aiReply   Boolean     @default(false)
   senderName String?
   createdAt DateTime    @default(now())
 
@@ -232,4 +317,121 @@ model PasswordResetToken {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Workflows
+//
+// A workflow is a small state machine the AI can run for one chatbot. Drafts
+// live as steps with `version = 0`; publishing copies them into an immutable
+// numbered snapshot (1, 2, …) so runs that are already in progress keep the
+// graph they started with.
+// ---------------------------------------------------------------------------
+
+model Workflow {
+  id                 String              @id @default(cuid())
+  botId              String
+  name               String
+  triggerType        WorkflowTriggerType @default(intent)
+  /// Plain-language description the AI uses to decide when to run it.
+  triggerDescription String              @default("")
+  /// Words/phrases that start a `keyword` trigger without calling the AI.
+  keywords           Json                @default("[]")
+  keywordMode        WorkflowKeywordMode @default(contains)
+  /// Fields the workflow needs: [{ name, type, pattern?, saveTo?, … }].
+  requiredFields     Json                @default("[]")
+  active             Boolean             @default(true)
+  /// Current draft revision, shown in the builder.
+  version            Int                 @default(1)
+  /// Number of the published step snapshot, null until first publish.
+  publishedVersion   Int?
+  publishedAt        DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  bot   Bot           @relation(fields: [botId], references: [id], onDelete: Cascade)
+  steps WorkflowStep[]
+  runs  WorkflowRun[]
+
+  @@index([botId, triggerType])
+  @@index([botId, active])
+}
+
+model WorkflowStep {
+  id         String           @id @default(cuid())
+  workflowId String
+  /// 0 = draft, otherwise the published snapshot number.
+  version    Int
+  /// Stable key referenced by nextKey / branches / runs.
+  key        String
+  type       WorkflowStepType
+  position   Int              @default(0)
+  /// Type-specific settings (message text/blocks, ask field, goto target…).
+  config     Json             @default("{}")
+  /// Linear successor. Null ends the run.
+  nextKey    String?
+  /// Condition routing: { rules: [{ variable, operator, value, next }], else }.
+  branches   Json?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@unique([workflowId, version, key])
+  @@index([workflowId, version])
+}
+
+model WorkflowRun {
+  id              String            @id @default(cuid())
+  workflowId      String
+  /// Snapshot of the workflow used by this run.
+  workflowVersion Int
+  botId           String
+  contactId       String
+  channel         String            @default("web")
+  status          WorkflowRunStatus @default(running)
+  /// Step awaiting input, or the next step to execute.
+  currentStepKey  String?
+  variables       Json              @default("{}")
+  /// Required fields still to collect before the workflow starts.
+  pendingFields   Json              @default("[]")
+  endReason       String?
+  startedAt       DateTime          @default(now())
+  lastActivityAt  DateTime          @default(now())
+  completedAt     DateTime?
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  bot      Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  logs     RunLog[]
+
+  @@index([contactId, status])
+  @@index([botId, status])
+  @@index([workflowId])
+}
+
+model RunLog {
+  id        String            @id @default(cuid())
+  runId     String
+  stepKey   String?
+  stepType  WorkflowStepType?
+  input     Json?
+  output    Json?
+  error     String?
+  createdAt DateTime          @default(now())
+
+  run WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, createdAt])
+}
+
+/// Server-side cache of link-preview metadata. Keyed by the original URL.
+model LinkPreview {
+  url         String    @id
+  title       String?
+  description String?
+  imageUrl    String?
+  fetchedAt   DateTime  @default(now())
+
+  @@index([fetchedAt])
 }

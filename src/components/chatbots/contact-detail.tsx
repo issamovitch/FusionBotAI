@@ -4,20 +4,28 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { ChatMarkdown } from "@/components/widget/chat-markdown";
+import { ShareDialog } from "@/components/chatbots/share-dialog";
+import { RichMessage } from "@/components/blocks/rich-message";
+import type { WorkflowBlock } from "@/lib/blocks/schema";
+import { aiModelLabel } from "@/lib/ai/models";
 import {
   IconArrowLeft,
   IconBolt,
   IconCheck,
+  IconCode,
   IconGlobe,
   IconMail,
   IconPhone,
+  IconPlus,
   IconRefresh,
   IconSend,
+  IconShare,
   IconUpload,
   IconUser,
 } from "@/components/ui/icons";
-import { languageName, type ContactRow } from "@/lib/contacts";
+import { languageName, contactDisplayName, type ContactAttributeRow, type ContactRow } from "@/lib/contacts";
+import { useRealtime } from "@/lib/realtime/use-realtime";
+import { playMessageSound } from "@/lib/sound";
 import { toastSuccess } from "@/lib/toast";
 
 const inputClass =
@@ -28,11 +36,17 @@ const labelCell = "flex items-center gap-2 text-sm font-medium text-zinc-700";
 type MessageRole = "user" | "assistant" | "admin";
 
 type Message = {
-  id: string | number;
+  id: string;
   role: MessageRole;
   content: string;
   senderName?: string | null;
   createdAt: string;
+  tokensIn?: number;
+  tokensOut?: number;
+  /** Provider model id that answered this bot message. */
+  aiModel?: string | null;
+  blocks?: WorkflowBlock[];
+  live?: boolean;
 };
 
 function formatDateTime(value: string): string {
@@ -57,13 +71,19 @@ function MetaRow({ label, value }: { label: string; value: string }) {
 export function ContactDetail({
   chatbot,
   contact,
+  attributes: initialAttributes,
   messages,
-  tokens,
 }: {
-  chatbot: { id: string; name: string; avatarUrl: string | null; color: string };
+  chatbot: {
+    id: string;
+    publicId: string;
+    name: string;
+    avatarUrl: string | null;
+    color: string;
+  };
   contact: ContactRow;
+  attributes: ContactAttributeRow[];
   messages: Message[];
-  tokens: { in: number; out: number };
 }) {
   const router = useRouter();
   const [firstName, setFirstName] = useState(contact.firstName ?? "");
@@ -73,6 +93,15 @@ export function ContactDetail({
   const [gender, setGender] = useState(contact.gender ?? "");
   const [notes, setNotes] = useState(contact.notes ?? "");
   const [avatar, setAvatar] = useState<string | null>(contact.avatarUrl);
+  const [attributes, setAttributes] =
+    useState<ContactAttributeRow[]>(initialAttributes);
+  const [customFields, setCustomFields] = useState<Record<string, string>>(
+    contact.customFields,
+  );
+  const [newAttributeName, setNewAttributeName] = useState("");
+  const [newAttributeType, setNewAttributeType] = useState("text");
+  const [addingAttribute, setAddingAttribute] = useState(false);
+  const [attributeError, setAttributeError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,11 +114,125 @@ export function ContactDetail({
   const accent = chatbot.color || "#6366f1";
   const botAvatar = chatbot.avatarUrl || "/fusionbot-logo.svg";
   const contactAvatar = avatar || "/fusionbot-logo.svg";
+  const displayName = contactDisplayName({
+    firstName: firstName || null,
+    lastName: lastName || null,
+    visitorId: contact.visitorId,
+  });
+
+  const [dialog, setDialog] = useState<{
+    type: "code" | "share";
+    title: string;
+    description: string;
+    value: string;
+    openHref?: string;
+  } | null>(null);
+
+  function openCode() {
+    const origin = window.location.origin;
+    setDialog({
+      type: "code",
+      title: "Embed this chatbot",
+      description:
+        "Paste this snippet before the closing </body> tag on every page where the widget should appear.",
+      value: `<script src="${origin}/widget.js" data-bot="${chatbot.publicId}" async></script>`,
+    });
+  }
+
+  function openShare() {
+    const origin = window.location.origin;
+    setDialog({
+      type: "share",
+      title: "Share this chatbot",
+      description:
+        "Anyone with this link can open the chatbot on a full-screen page.",
+      value: `${origin}/chatbot/${chatbot.publicId}`,
+      openHref: `/chatbot/${chatbot.publicId}`,
+    });
+  }
 
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [thread]);
+
+  function addMessage(message: Message) {
+    setThread((current) => {
+      const index = current.findIndex((entry) => entry.id === message.id);
+      if (index === -1) return [...current, message];
+
+      // Background updates (e.g. a link preview fetched after sending) arrive
+      // with the same id: replace in place instead of appending a duplicate.
+      const copy = current.slice();
+      copy[index] = { ...copy[index], ...message, live: copy[index].live };
+      return copy;
+    });
+  }
+
+  async function refreshContact() {
+    try {
+      const response = await fetch(
+        `/api/chatbots/${chatbot.id}/contacts/${contact.id}`,
+        { cache: "no-store" },
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        contact?: ContactRow;
+      };
+      const fresh = data.contact;
+      if (!response.ok || !fresh) return;
+
+      setFirstName(fresh.firstName ?? "");
+      setLastName(fresh.lastName ?? "");
+      setEmail(fresh.email ?? "");
+      setPhone(fresh.phone ?? "");
+      setGender(fresh.gender ?? "");
+      setNotes(fresh.notes ?? "");
+      setCustomFields(fresh.customFields);
+      if (fresh.avatarUrl) setAvatar(fresh.avatarUrl);
+    } catch {
+      // Live refresh is best-effort; the manual Refresh button still works.
+    }
+  }
+
+  // Live conversation: visitor messages, bot replies and replies from other
+  // dashboard tabs appear here without a refresh. Contact updates (an Ask
+  // saving a field or attribute) arrive as `contacts` events without a role.
+  useRealtime({
+    tokenUrl: `/api/realtime/token?botId=${encodeURIComponent(
+      chatbot.id,
+    )}&contactId=${encodeURIComponent(contact.id)}`,
+    onEvent: (event) => {
+      if (event.type === "contacts") {
+        if (event.contactId === contact.id && !event.role) {
+          void refreshContact();
+        }
+        return;
+      }
+      if (event.contactId !== contact.id) return;
+      if (event.message.role === "user") playMessageSound();
+      const incoming = event.message;
+      addMessage({
+        id: incoming.id,
+        role: incoming.role,
+        content: incoming.content,
+        senderName: incoming.senderName,
+        createdAt: incoming.createdAt,
+        tokensIn: incoming.tokensIn,
+        tokensOut: incoming.tokensOut,
+        aiModel: incoming.model ?? undefined,
+        blocks: incoming.blocks,
+        live: true,
+      });
+    },
+  });
+
+  const tokens = thread.reduce(
+    (totals, message) => ({
+      in: totals.in + (message.tokensIn ?? 0),
+      out: totals.out + (message.tokensOut ?? 0),
+    }),
+    { in: 0, out: 0 },
+  );
 
   async function patch(payload: Record<string, unknown>) {
     const response = await fetch(
@@ -157,7 +300,15 @@ export function ContactDetail({
     setError(null);
 
     try {
-      await patch({ firstName, lastName, email, phone, gender, notes });
+      await patch({
+        firstName,
+        lastName,
+        email,
+        phone,
+        gender,
+        notes,
+        customFields,
+      });
       toastSuccess("Contact saved.");
       router.refresh();
     } catch (cause) {
@@ -166,6 +317,47 @@ export function ContactDetail({
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function addAttribute(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = newAttributeName.trim();
+    if (!name || addingAttribute) return;
+
+    setAddingAttribute(true);
+    setAttributeError(null);
+
+    try {
+      const response = await fetch(
+        `/api/chatbots/${chatbot.id}/attributes`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, type: newAttributeType }),
+        },
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        attribute?: ContactAttributeRow;
+      };
+
+      if (!response.ok || !data.attribute) {
+        setAttributeError(
+          data.error || "Could not create this custom attribute.",
+        );
+        return;
+      }
+
+      setAttributes((current) => [...current, data.attribute!]);
+      setCustomFields((current) => ({ ...current, [data.attribute!.id]: "" }));
+      setNewAttributeName("");
+      setNewAttributeType("text");
+      toastSuccess("Custom attribute added.");
+    } catch {
+      setAttributeError("Network error. Please try again.");
+    } finally {
+      setAddingAttribute(false);
     }
   }
 
@@ -196,7 +388,7 @@ export function ContactDetail({
         return;
       }
 
-      setThread((current) => [...current, data.message as Message]);
+      addMessage(data.message as Message);
       setDraft("");
       toastSuccess("Message sent.");
     } catch {
@@ -218,7 +410,7 @@ export function ContactDetail({
           />
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">
-              Contact: {contact.displayName}
+              Contact: {displayName}
             </h1>
             <p className="mt-0.5 text-sm text-zinc-500">
               {chatbot.name} · {contact.channel}
@@ -226,14 +418,43 @@ export function ContactDetail({
           </div>
         </div>
 
-        <Link
-          href={`/dashboard/chatbots/${chatbot.id}/contacts`}
-          className="inline-flex w-fit items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 no-underline shadow-sm transition hover:bg-zinc-50"
-        >
-          <IconArrowLeft />
-          Back
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/dashboard/chatbots/${chatbot.id}/contacts`}
+            className="inline-flex w-fit items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 no-underline shadow-sm transition hover:bg-zinc-50"
+          >
+            <IconArrowLeft />
+            Back
+          </Link>
+          <button
+            type="button"
+            onClick={openShare}
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50"
+          >
+            <IconShare />
+            Share
+          </button>
+          <button
+            type="button"
+            onClick={openCode}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+          >
+            <IconCode />
+            Code
+          </button>
+        </div>
       </div>
+
+      {dialog && (
+        <ShareDialog
+          key={dialog.type}
+          title={dialog.title}
+          description={dialog.description}
+          value={dialog.value}
+          openHref={dialog.openHref}
+          onClose={() => setDialog(null)}
+        />
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
         <section className="h-[740px] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
@@ -278,7 +499,7 @@ export function ContactDetail({
               </span>
             </button>
             <p className="mt-3 text-base font-semibold text-zinc-900">
-              {contact.displayName}
+              {displayName}
             </p>
             <p className="text-xs text-zinc-500">
               {uploading ? "Uploading photo…" : "Click the photo to change it"}
@@ -372,6 +593,42 @@ export function ContactDetail({
               </select>
             </div>
 
+            {attributes.map((attribute) => (
+              <div
+                key={attribute.id}
+                className="grid grid-cols-[104px_1fr] items-center gap-3"
+              >
+                <span
+                  className={`${labelCell} truncate`}
+                  title={attribute.name}
+                >
+                  <IconBolt />
+                  {attribute.name}
+                </span>
+                <input
+                  type={
+                    attribute.type === "email"
+                      ? "email"
+                      : attribute.type === "number"
+                        ? "number"
+                        : attribute.type === "phone"
+                          ? "tel"
+                          : "text"
+                  }
+                  value={customFields[attribute.id] ?? ""}
+                  onChange={(event) =>
+                    setCustomFields((current) => ({
+                      ...current,
+                      [attribute.id]: event.target.value,
+                    }))
+                  }
+                  maxLength={2000}
+                  placeholder={attribute.name}
+                  className={inputClass}
+                />
+              </div>
+            ))}
+
             <div className="grid grid-cols-[104px_1fr] items-start gap-3">
               <span className={`${labelCell} mt-2.5`}>Notes</span>
               <textarea
@@ -401,6 +658,54 @@ export function ContactDetail({
               <IconCheck />
               {saving ? "Saving…" : "Save"}
             </button>
+          </form>
+
+          <form
+            onSubmit={addAttribute}
+            className="mt-4 space-y-2 rounded-lg bg-zinc-50 p-3 ring-1 ring-zinc-200"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              Custom attributes
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={newAttributeName}
+                onChange={(event) => setNewAttributeName(event.target.value)}
+                maxLength={60}
+                placeholder="e.g. Company"
+                aria-label="Custom attribute name"
+                className={`${inputClass} min-w-0 flex-1`}
+              />
+              <select
+                value={newAttributeType}
+                onChange={(event) => setNewAttributeType(event.target.value)}
+                aria-label="Custom attribute type"
+                className={`${inputClass} w-28`}
+              >
+                <option value="text">Text</option>
+                <option value="email">Email</option>
+                <option value="phone">Phone</option>
+                <option value="number">Number</option>
+              </select>
+              <button
+                type="submit"
+                disabled={addingAttribute || !newAttributeName.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <IconPlus />
+                {addingAttribute ? "Adding…" : "Add"}
+              </button>
+            </div>
+            {attributes.length === 0 && (
+              <p className="text-xs text-zinc-500">
+                Add a field to store extra details collected by workflows.
+              </p>
+            )}
+            {attributeError && (
+              <p role="alert" className="text-xs text-red-600">
+                {attributeError}
+              </p>
+            )}
           </form>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -468,7 +773,18 @@ export function ContactDetail({
                   }`}
                   style={fromUser ? { backgroundColor: accent } : undefined}
                 >
-                  <ChatMarkdown text={message.content} />
+                  {fromUser ? (
+                    <p className="whitespace-pre-wrap break-words">
+                      {message.content}
+                    </p>
+                  ) : (
+                    <RichMessage
+                      blocks={message.blocks}
+                      text={message.content}
+                      accent={accent}
+                      live={message.live}
+                    />
+                  )}
                   <p
                     className={`mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] ${
                       fromUser
@@ -479,7 +795,7 @@ export function ContactDetail({
                     }`}
                   >
                     {fromUser ? (
-                      contact.displayName
+                      displayName
                     ) : isAdmin ? (
                       <>
                         <IconUser />
@@ -499,6 +815,19 @@ export function ContactDetail({
                     >
                       · {formatDateTime(message.createdAt)}
                     </span>
+                    {!fromUser &&
+                      !isAdmin &&
+                      (message.tokensIn ||
+                        message.tokensOut ||
+                        message.aiModel) && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
+                          {message.tokensIn ?? 0} in / {message.tokensOut ?? 0} out
+                          {(() => {
+                            const label = aiModelLabel(message.aiModel);
+                            return label ? ` · ${label}` : "";
+                          })()}
+                        </span>
+                      )}
                   </p>
                 </div>
               );

@@ -1,6 +1,17 @@
 import type { Prisma } from "@prisma/client";
 
+import {
+  freeRepliesCap,
+  freeUsageState,
+  freeUsageWindow,
+  type FreeUsageState,
+} from "@/lib/ai/free-usage";
+import {
+  resolveAiAccess,
+  type AiAccess,
+} from "@/lib/ai/models";
 import { db } from "@/lib/db";
+import { maskSecret } from "@/lib/secrets";
 
 /** Resolves a chatbot the signed-in user may manage (admin: any, agency: own). */
 export async function findOwnedBot(
@@ -25,8 +36,18 @@ export const CHATBOT_SELECT = {
   welcomeMessage: true,
   language: true,
   dialect: true,
+  aiProvider: true,
   model: true,
+  aiAccess: true,
   apiKey: true,
+  apiKeyProvider: true,
+  aiUsage: {
+    orderBy: { period: "desc" },
+    take: 1,
+    select: { period: true, replies: true },
+  },
+  lastAiError: true,
+  lastAiErrorAt: true,
   instructions: true,
   fallbackMessage: true,
   temperature: true,
@@ -56,9 +77,20 @@ export type ChatbotRow = {
   welcomeMessage: string;
   language: string;
   dialect: string | null;
-  model: string;
+  /** Provider/model come from the dashboard catalog; null only on legacy rows. */
+  aiProvider: string | null;
+  model: string | null;
+  /** Access option: free platform OpenAI, or an own-key provider. */
+  aiAccess: AiAccess;
+  /** This month's free reply usage (own-key bots show "Unlimited"). */
+  freeUsage: FreeUsageState;
   /** The key itself is never sent to the browser. */
   hasApiKey: boolean;
+  /** `••••1234` when a key is saved, null otherwise. */
+  apiKeyMask: string | null;
+  apiKeyProvider: string | null;
+  lastAiError: string | null;
+  lastAiErrorAt: string | null;
   instructions: string | null;
   fallbackMessage: string;
   temperature: number;
@@ -67,6 +99,17 @@ export type ChatbotRow = {
 };
 
 export function toChatbotRow(bot: ChatbotRecord): ChatbotRow {
+  const aiAccess = resolveAiAccess(
+    bot.aiAccess,
+    bot.apiKeyProvider,
+    Boolean(bot.apiKey),
+  );
+
+  // The relation holds the newest period; only use it when it is the current
+  // window, so a rolled-over month starts back at zero.
+  const window = freeUsageWindow(bot.createdAt);
+  const usageRow = bot.aiUsage.find((row) => row.period === window.period);
+
   return {
     id: bot.id,
     publicId: bot.publicId,
@@ -81,8 +124,19 @@ export function toChatbotRow(bot: ChatbotRecord): ChatbotRow {
     welcomeMessage: bot.welcomeMessage,
     language: bot.language,
     dialect: bot.dialect,
+    aiProvider: bot.aiProvider,
     model: bot.model,
+    aiAccess,
+    freeUsage: freeUsageState({
+      createdAt: bot.createdAt,
+      replies: usageRow?.replies ?? 0,
+      cap: freeRepliesCap(),
+    }),
     hasApiKey: Boolean(bot.apiKey),
+    apiKeyMask: maskSecret(bot.apiKey),
+    apiKeyProvider: bot.apiKeyProvider,
+    lastAiError: bot.lastAiError,
+    lastAiErrorAt: bot.lastAiErrorAt?.toISOString() ?? null,
     instructions: bot.instructions,
     fallbackMessage: bot.fallbackMessage,
     temperature: bot.temperature,

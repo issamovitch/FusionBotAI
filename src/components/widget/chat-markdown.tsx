@@ -10,6 +10,7 @@ export function ChatMarkdown({ text }: { text: string }) {
   return (
     <div className="space-y-2 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       <Markdown
+        skipHtml
         components={{
           p: ({ children }) => (
             <p className="whitespace-pre-wrap leading-relaxed">{children}</p>

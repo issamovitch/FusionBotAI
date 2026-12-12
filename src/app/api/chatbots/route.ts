@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { apiUser, jsonError } from "@/lib/auth-guard";
+import { DEFAULT_AI_ACCESS, defaultAiSelection } from "@/lib/ai/models";
 import { CHATBOT_SELECT, toChatbotRow } from "@/lib/chatbots";
 import { db } from "@/lib/db";
 import { chatbotSchema, firstIssue } from "@/lib/validation";
@@ -56,6 +57,8 @@ export async function POST(request: Request) {
     agencyId = agency.id;
   }
 
+  const defaultAi = defaultAiSelection();
+
   const chatbot = await db.bot.create({
     data: {
       agencyId,
@@ -63,6 +66,9 @@ export async function POST(request: Request) {
       systemPrompt: parsed.data.description || null,
       publicId: randomBytes(9).toString("base64url"),
       status: "ready",
+      aiAccess: DEFAULT_AI_ACCESS,
+      aiProvider: defaultAi.provider,
+      model: defaultAi.model,
     },
     select: CHATBOT_SELECT,
   });

@@ -37,8 +37,8 @@ npm install
 # 2. Environment
 copy .env.example .env      # Windows
 # cp .env.example .env      # macOS/Linux
-# then fill DATABASE_URL, SESSION_SECRET, ENCRYPTION_KEY, GEMINI_API_KEY
-# and the LLM_* vars
+# then fill DATABASE_URL, SESSION_SECRET, ENCRYPTION_KEY, one of GEMINI_API_KEY
+# / OPENAI_API_KEY (see AI providers below) and the LLM_* embedding vars
 
 # 3. Create the database (if it does not exist)
 #    psql -U postgres -c "CREATE DATABASE fusionbot;"
@@ -53,6 +53,83 @@ npm run dev
 ```
 
 App: <http://localhost:3000>
+
+### AI providers
+
+Every LLM call in the app goes through one interface
+(`src/lib/ai/types.ts`): normal knowledge-base answers, intent routing with
+workflow tools, the escape/cancel check and embeddings.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AI_PROVIDER` | `gemini` | Legacy app-wide provider (chatbots choose per bot) |
+| `GEMINI_API_KEY` | — | Gemini API key |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Legacy app-wide Gemini model id |
+| `OPENAI_API_KEY` | — | OpenAI API key (powers Free mode) |
+| `OPENAI_MODEL` | `gpt-6-luna` | Legacy app-wide OpenAI model id |
+| `AI_FREE_REPLIES_MONTHLY_CAP` | `300` | Free AI replies per chatbot per month |
+
+Chatbots ignore the `*_MODEL` variables: every bot picks an access option from
+the dashboard catalog (see below), and the API key of its provider is what
+matters.
+
+**The Model dropdown has four access options, in this order:**
+
+| Option | Model | Key | Counted against the free quota |
+|---|---|---|---|
+| Free (included) | `gpt-6-luna` | Platform `OPENAI_API_KEY` | Yes |
+| OpenAI GPT-6 Luna (your key) | `gpt-6-luna` | The agency's own key | No — Unlimited |
+| Gemini Flash-Lite (your key) | `gemini-3.5-flash-lite` | The agency's own key | No — Unlimited |
+| GLM Flash (your key, free) | `glm-4.7-flash` | The agency's own Z.ai key | No — Unlimited |
+
+New bots start on **Free (included)**, the default. Free mode never falls back
+to another provider.
+
+**Free replies:** every free bot gets `AI_FREE_REPLIES_MONTHLY_CAP` AI-generated
+replies per rolling month (default 300). The month is anchored to the bot's
+creation day, so a bot created on the 14th resets on the 14th. Only
+AI-generated answers count: workflow messages, keyword routes and visitor
+messages never touch the quota, and free replies are capped at
+`FREE_REPLY_MAX_OUTPUT_TOKENS` output tokens each. At 80% and at 100% the owner
+gets a dashboard alert and an email. At the cap, workflows and keyword replies
+keep working; the AI path returns the bot's fallback message, and the dashboard
+shows “Free limit reached. Add your own API key for unlimited replies.” The
+dashboard reports usage as `112 / 300 free AI replies this month · resets 14 Jan`.
+
+**Own-key options:** the key is required, checked with a cheap test call before
+saving, encrypted with `ENCRYPTION_KEY` (AES-256-GCM), and only a `••••1234`
+mask is ever sent back to the browser. A `429` (quota/rate limit) does not block
+saving: it proves the key was accepted, and Z.ai never reports remaining quota.
+Own-key bots show **Unlimited** and are billed by the provider. If the key fails,
+there is **no** fallback to a platform key: the failure is recorded in the
+dashboard and emailed to the owner, and visitors get the bot's fallback message.
+
+**Switching a bot's access:** open its Configurations tab, choose the option and
+save. No rebuild or migration is needed; the workflow engine only sees
+provider-neutral decisions.
+
+**Identical behaviour:** all providers receive the same routing instructions,
+workflow tool schemas and escape-check JSON schema from
+`src/lib/ai/routing.ts`, and their output is parsed by the same zod validators.
+Routing decisions, extracted fields and `tokensIn` / `tokensOut` stored on
+messages are therefore the same.
+
+**Embeddings are fixed:** the knowledge base always uses `EMBED_MODEL` through
+`LLM_BASE_URL` / `LLM_API_KEY`, independently of `AI_PROVIDER`. Switching chat
+providers never invalidates the stored `vector(1536)` chunks.
+
+**Model prices:** `gpt-6-luna` costs **$0.10 / 1M input and $0.50 / 1M output**
+(standard, short context; cached input $0.01), and ground Gemini Flash-Lite
+(`gemini-3.5-flash-lite`) costs **$0.30 / 1M input and $2.50 / 1M output**
+(standard). Both support function calling. Z.ai's `glm-4.7-flash` is free with a
+Z.ai key, with daily limits and variable latency. Prices checked on 2026-12-12 at
+<https://developers.openai.com/api/docs/pricing> and
+<https://ai.google.dev/gemini-api/docs/pricing>. Change the offering in
+`src/lib/ai/models.ts` (and run the bot-resolution tests).
+
+The provider-agnostic routing paths are covered by `npm test` with mocked
+clients (chat, intent tool calls, extracted fields, escape JSON, fallback
+chain, per-bot key usage and key validation).
 
 ### pgvector on Windows (PostgreSQL 18, no Docker)
 
