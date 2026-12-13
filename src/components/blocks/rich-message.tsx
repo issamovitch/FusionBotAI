@@ -15,7 +15,7 @@ import {
 export type RichMessageActions = {
   /** Send a button / quick-reply label back as the visitor's message. */
   onSendReply?: (text: string) => void;
-  /** Start another published workflow. */
+  /** Start another saved workflow. */
   onRunWorkflow?: (workflowId: string) => void;
 };
 

@@ -204,7 +204,13 @@ export function createGeminiProvider(options: {
         tools,
         call ? { name: call.name, args: call.args } : null,
       );
-      if (decision) return decision;
+      if (decision?.kind === "workflow") {
+        return {
+          ...decision,
+          tokensIn: response.usageMetadata?.promptTokenCount ?? 0,
+          tokensOut: response.usageMetadata?.candidatesTokenCount ?? 0,
+        };
+      }
 
       const text = parseAnswerText(response.text);
       if (!text) return null;

@@ -4,6 +4,7 @@ import { apiUser, jsonError } from "@/lib/auth-guard";
 import { findOwnedBot } from "@/lib/chatbots";
 import { db } from "@/lib/db";
 import { contactAttributeSchema, firstIssue } from "@/lib/validation";
+import { createAttribute } from "@/lib/workflows/builder-store";
 
 export const dynamic = "force-dynamic";
 
@@ -15,16 +16,6 @@ const ATTRIBUTE_SELECT = {
   key: true,
   type: true,
 } as const;
-
-function baseKey(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 48);
-  return slug || "field";
-}
 
 /** Custom contact attributes defined for this chatbot. */
 export async function GET(_request: Request, { params }: Params) {
@@ -63,26 +54,7 @@ export async function POST(request: Request, { params }: Params) {
   const parsed = contactAttributeSchema.safeParse(body);
   if (!parsed.success) return jsonError(firstIssue(parsed.error), 400);
 
-  const base = baseKey(parsed.data.name);
-  let key = base;
-  for (let suffix = 2; suffix < 100; suffix += 1) {
-    const clash = await db.contactAttribute.findFirst({
-      where: { botId, key },
-      select: { id: true },
-    });
-    if (!clash) break;
-    key = `${base}_${suffix}`;
-  }
-
-  const attribute = await db.contactAttribute.create({
-    data: {
-      botId,
-      name: parsed.data.name,
-      key,
-      type: parsed.data.type,
-    },
-    select: ATTRIBUTE_SELECT,
-  });
+  const attribute = await createAttribute(botId, parsed.data);
 
   return NextResponse.json({ ok: true, attribute }, { status: 201 });
 }

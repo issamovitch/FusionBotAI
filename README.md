@@ -131,6 +131,87 @@ The provider-agnostic routing paths are covered by `npm test` with mocked
 clients (chat, intent tool calls, extracted fields, escape JSON, fallback
 chain, per-bot key usage and key validation).
 
+### Workflow builder
+
+The **Flows** page (`/dashboard/chatbots/[id]/flows`) lists every workflow with
+its trigger in one short label (`Keyword · demo`, `AI intent · “…”`,
+`Conversation start`), active state, step count and last edit time, plus
+duplicate and delete actions. A **Trigger conflict** badge appears when two
+active flows would compete: the same keyword, two conversation-start flows, or
+very similar AI intent descriptions.
+
+Opening one shows a React Flow canvas (`@xyflow/react`):
+
+- add steps from the palette (drag or click): message, ask, condition, go-to,
+  end; connect handles, move nodes, zoom, minimap and **Auto layout**;
+- every flow starts from a virtual **Start** node. Clicking it edits the
+  trigger: type (conversation start / AI intent / keyword), the intent
+  description, keywords and matching mode, and the required fields collected
+  before the first step;
+- the right panel edits the selected step. Messages support every Phase 2 block
+  with drag reordering and a live preview through the shared renderer; Ask
+  supports text/name/email/phone/number/custom-regex, error and retry prompts
+  and saving to a variable, contact field or custom attribute; Condition
+  branches are variable + operator + value with an `else` port; Go-to picks a
+  workflow of the same bot.
+
+There are no drafts or versions: one **Save** button stores the flow and it is
+live immediately. Save validates the graph first — unreachable steps, dead ends,
+missing config, invalid regex, go-to loops and trigger conflicts — and blocks
+with the errors shown on the nodes when something is wrong. The header shows
+"Saved" briefly after a successful save and warns about unsaved changes when you
+leave the builder, switch tabs or close the page.
+
+Visitors already inside a flow continue with the updated steps; if the step they
+are on was deleted, the run ends safely (cancelled, reason `step_removed`) and
+their next message is handled normally.
+
+The workflow name and the active toggle live in the builder's **Settings**
+panel (click the canvas). Custom attributes are managed in the **Variables**
+tab; a delete warns with the workflows that use the attribute and removes the
+stored values from every contact of the bot.
+
+Every API route is scoped with `findOwnedBot`, so only the bot's agency (or an
+admin) can read or edit a workflow. Canvas positions are stored on
+`WorkflowStep.x/y`; migration `20261213120000_workflow_single_save` collapses
+drafts/snapshots into one saved copy per flow and keeps the latest edited graph.
+
+### Test chat and run logs
+
+A **Test chat** is available from the chatbot header (floating panel) and inside
+the builder's canvas (overlay), for the bot owner and admins only. It runs the
+real engine and the bot's AI settings against the **saved flow**, exactly like a
+visitor; save your changes before testing them. **Reset** starts a fresh
+conversation.
+
+Test conversations use one reusable contact per bot (`channel = "test"`,
+`visitorId = "dashboard-test"`). They are marked as test: no free-reply metering,
+no alerts or emails, no realtime broadcasts, and they never appear in Contacts,
+contact counts or stats. The public `/api/chat` and `/api/chat/workflow` routes
+reject the reserved `test` channel.
+
+Every bot reply has a small **Why** disclosure: whether a workflow ran, which
+one, the trigger (keyword, conversation start, AI intent, button,
+cancel/re-route), the matched keyword or the AI's reason, extracted and missing
+fields, each step's input/output, the model and the routing tokens. Replies are
+rendered with the same rich-block renderer as the widget, so buttons and cards
+are clickable in the test panel. While a test runs inside the builder, the
+current step and the path taken are highlighted on the canvas (emerald nodes and
+edges, **Running** badge on the waiting step).
+
+The Flows tab has a **Workflows / Run logs** switch. Run logs list each run with
+contact, workflow, status, start time and duration, filtered by
+workflow, status and date range. Clicking a run opens a timeline with the routing
+decision, each step's input/output/variables and errors, and a link to the
+conversation on the contact page. The contact page lists that contact's workflow
+runs with links back to the timelines (`?runs=1&run=<id>`). Test runs are
+excluded from run logs.
+
+Logs are kept for `WORKFLOW_RUN_LOG_RETENTION_DAYS` (default 30, clamped 1–365).
+A single fire-and-forget cleanup runs at most once per day from the chat, test
+chat and run-log routes: it deletes older runs (cascading their step logs) and
+older test-chat messages.
+
 ### pgvector on Windows (PostgreSQL 18, no Docker)
 
 Windows has no pgvector binaries: compile it once per PostgreSQL install.

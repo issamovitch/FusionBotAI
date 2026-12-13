@@ -82,7 +82,7 @@ class MemoryStore implements WorkflowStore {
   addWorkflow(workflow: WorkflowSnapshot, steps: WorkflowStepSnapshot[]) {
     this.state.workflows.set(workflow.id, workflow);
     this.state.steps.set(
-      `${workflow.id}:${workflow.publishedVersion ?? 1}`,
+      workflow.id,
       [...steps].sort((a, b) => a.position - b.position),
     );
   }
@@ -119,7 +119,7 @@ class MemoryStore implements WorkflowStore {
         workflow.botId === botId &&
         workflow.triggerType === trigger &&
         workflow.active &&
-        workflow.publishedVersion !== null
+        (this.state.steps.get(workflow.id)?.length ?? 0) > 0
       ) {
         return workflow;
       }
@@ -132,24 +132,20 @@ class MemoryStore implements WorkflowStore {
       (workflow) =>
         workflow.botId === botId &&
         workflow.active &&
-        workflow.publishedVersion !== null &&
+        (this.state.steps.get(workflow.id)?.length ?? 0) > 0 &&
         (workflow.triggerType === "keyword" ||
           workflow.triggerType === "intent"),
     );
   }
 
-  async getSteps(
-    workflowId: string,
-    version: number,
-  ): Promise<WorkflowStepSnapshot[]> {
-    return this.state.steps.get(`${workflowId}:${version}`) ?? [];
+  async getSteps(workflowId: string): Promise<WorkflowStepSnapshot[]> {
+    return this.state.steps.get(workflowId) ?? [];
   }
 
   async createRun(input: CreateRunInput): Promise<RunSnapshot> {
     const run: StoredRun = {
       id: `run_${this.state.nextRunId++}`,
       workflowId: input.workflow.id,
-      workflowVersion: input.workflow.publishedVersion ?? 1,
       botId: input.botId,
       contactId: input.contactId,
       channel: input.channel,
@@ -224,7 +220,6 @@ function workflow(
     keywordMode: "contains",
     requiredFields: [],
     active: true,
-    publishedVersion: 1,
     ...overrides,
   };
 }
@@ -343,7 +338,6 @@ test("starts a conversation-start workflow and asks for the name", async () => {
   assert.equal(runs.length, 1);
   assert.equal(runs[0].status, "waiting");
   assert.equal(runs[0].currentStepKey, "ask_name");
-  assert.equal(runs[0].workflowVersion, 1);
 });
 
 test("returns null when the first message has no workflow to start", async () => {
@@ -361,12 +355,12 @@ test("returns null on later messages when no run is active", async () => {
   assert.equal(store.runsFor(CONTACT).length, 0);
 });
 
-test("does not start an unpublished or inactive workflow", async () => {
+test("does not start a workflow without steps or an inactive one", async () => {
   const store = new MemoryStore();
 
-  const unpublished = gettingStarted();
-  unpublished.workflow = workflow({ publishedVersion: null });
-  store.addWorkflow(unpublished.workflow, unpublished.steps);
+  const empty = gettingStarted();
+  empty.workflow = workflow({ id: "wf_empty" });
+  store.addWorkflow(empty.workflow, []);
 
   assert.equal(await turn(store, "hello", true), null);
 
@@ -563,7 +557,7 @@ test("condition steps route on stored variables", async () => {
   const store = new MemoryStore();
 
   store.addWorkflow(
-    workflow({ id: "wf_condition", name: "VIP check", publishedVersion: 3 }),
+    workflow({ id: "wf_condition", name: "VIP check" }),
     steps(
       {
         key: "ask_name",
@@ -616,9 +610,6 @@ test("condition steps route on stored variables", async () => {
     result.messages.map((message) => message.text),
     ["Welcome back, Ada."],
   );
-
-  // The run used its own published snapshot (3), not the draft.
-  assert.equal(store.runsFor(CONTACT)[0].workflowVersion, 3);
 });
 
 test("condition falls back to the else branch", async () => {
@@ -669,7 +660,7 @@ test("condition falls back to the else branch", async () => {
   assert.equal(result.status, "completed");
 });
 
-test("startWorkflow runs a specific published workflow for this bot", async () => {
+test("startWorkflow runs a specific saved workflow for this bot", async () => {
   const store = new MemoryStore();
 
   store.addWorkflow(
@@ -807,7 +798,7 @@ test("custom ask validation uses the configured pattern and message", async () =
     contactId: CONTACT,
     channel: "web",
   });
-  assert.equal(run.workflowVersion, 1);
+  assert.equal(run.workflowId, "wf_order");
 
   const invalid = await turn(store, "1234");
   assert.ok(invalid);
@@ -820,7 +811,7 @@ test("custom ask validation uses the configured pattern and message", async () =
   assert.deepEqual(valid.messages.at(-1)?.text, "Looking up ORD-1234…");
 });
 
-test("missing steps fail the run instead of looping", async () => {
+test("a deleted step ends the run safely instead of looping", async () => {
   const store = new MemoryStore();
 
   store.addWorkflow(
@@ -839,8 +830,8 @@ test("missing steps fail the run instead of looping", async () => {
   const result = await turn(store, "hello", true);
 
   assert.ok(result);
-  assert.equal(result.status, "failed");
-  assert.equal(store.runsFor(CONTACT)[0].endReason, "missing_step");
+  assert.equal(result.status, "cancelled");
+  assert.equal(store.runsFor(CONTACT)[0].endReason, "step_removed");
   assert.ok(
     store.state.logs.some((entry) => entry.error?.includes("does_not_exist")),
   );
@@ -974,7 +965,6 @@ function orderWorkflow(
     triggerDescription:
       "Visitor asks about the status, delivery or shipment of an order.",
     requiredFields: [ORDER_FIELD],
-    publishedVersion: 2,
     ...overrides,
   });
 }
@@ -1014,7 +1004,6 @@ function pricingWorkflow(
     triggerDescription: "Visitor asks how much the product costs.",
     keywords: ["pricing", "cost", "how much"],
     keywordMode: "contains",
-    publishedVersion: 2,
     ...overrides,
   });
 }

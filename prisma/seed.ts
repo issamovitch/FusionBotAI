@@ -87,18 +87,20 @@ async function main() {
  * Seeds the demo workflow used to test the engine and rich blocks:
  * message → ask name → ask email → ask phone → closing message with blocks.
  *
- * Idempotent: creates it when missing, and upgrades the older seeds to the
- * current version without touching custom workflows.
+ * Idempotent: creates it when missing, and upgrades older seeds to the current
+ * steps without touching custom workflows.
  */
 async function ensureGettingStartedWorkflow(
   botId: string,
 ): Promise<string | null> {
   const existing = await db.workflow.findFirst({
     where: { botId, triggerType: "conversation_start" },
-    select: { id: true, name: true, publishedVersion: true },
+    select: { id: true, name: true, steps: { select: { key: true } } },
   });
 
   if (existing && existing.name !== "Getting started") return null;
+
+  const seededSteps = gettingStartedSteps();
 
   if (!existing) {
     await db.workflow.create({
@@ -110,44 +112,38 @@ async function ensureGettingStartedWorkflow(
           "Runs when a visitor opens a new conversation, to collect their name, email and phone number.",
         requiredFields: ["name", "email", "phone"],
         active: true,
-        version: 4,
-        publishedVersion: 4,
-        publishedAt: new Date(),
-        steps: { create: gettingStartedSteps(4) },
+        steps: { create: seededSteps },
       },
       select: { id: true },
     });
-    return "Getting started (v4)";
+    return "Getting started";
   }
 
-  if ((existing.publishedVersion ?? 0) >= 4) return null;
+  const keys = new Set(existing.steps.map((step) => step.key));
+  const upToDate =
+    existing.steps.length === seededSteps.length &&
+    seededSteps.every((step) => keys.has(step.key));
+  if (upToDate) return null;
 
-  // Keep older versions intact for runs already in flight, then publish
-  // version 4 with contact save targets, short retry prompts and an
-  // uncached link so the background preview update is visible.
-  await db.workflowStep.createMany({
-    data: gettingStartedSteps(4).map((step) => ({
-      ...step,
-      workflowId: existing.id,
-    })),
-  });
-  await db.workflow.update({
-    where: { id: existing.id },
-    data: {
-      version: 4,
-      publishedVersion: 4,
-      publishedAt: new Date(),
-      active: true,
-    },
-  });
+  // Saving now keeps one copy, so an older seed is replaced by the current
+  // steps (visitors mid-flow continue when their step still exists).
+  await db.$transaction([
+    db.workflowStep.deleteMany({ where: { workflowId: existing.id } }),
+    db.workflowStep.createMany({
+      data: seededSteps.map((step) => ({ ...step, workflowId: existing.id })),
+    }),
+    db.workflow.update({
+      where: { id: existing.id },
+      data: { active: true },
+    }),
+  ]);
 
-  return "Getting started (upgraded to v4)";
+  return "Getting started (updated)";
 }
 
-function gettingStartedSteps(version: number) {
+function gettingStartedSteps() {
   return [
     {
-      version,
       key: "welcome",
       type: "message" as const,
       position: 0,
@@ -157,7 +153,6 @@ function gettingStartedSteps(version: number) {
       nextKey: "ask_name",
     },
     {
-      version,
       key: "ask_name",
       type: "ask" as const,
       position: 1,
@@ -172,7 +167,6 @@ function gettingStartedSteps(version: number) {
       nextKey: "ask_email",
     },
     {
-      version,
       key: "ask_email",
       type: "ask" as const,
       position: 2,
@@ -187,7 +181,6 @@ function gettingStartedSteps(version: number) {
       nextKey: "ask_phone",
     },
     {
-      version,
       key: "ask_phone",
       type: "ask" as const,
       position: 3,
@@ -202,7 +195,6 @@ function gettingStartedSteps(version: number) {
       nextKey: "thanks",
     },
     {
-      version,
       key: "thanks",
       type: "end" as const,
       position: 4,
@@ -285,13 +277,9 @@ async function ensureOrderStatusWorkflow(botId: string): Promise<string | null> 
         },
       ],
       active: true,
-      version: 1,
-      publishedVersion: 1,
-      publishedAt: new Date(),
       steps: {
         create: [
           {
-            version: 1,
             key: "status",
             type: "message",
             position: 0,
@@ -321,7 +309,6 @@ async function ensureOrderStatusWorkflow(botId: string): Promise<string | null> 
             nextKey: "done",
           },
           {
-            version: 1,
             key: "done",
             type: "end",
             position: 1,
@@ -359,13 +346,9 @@ async function ensurePricingKeywordsWorkflow(
       keywords: ["pricing", "price", "how much", "cost", "plans"],
       requiredFields: [],
       active: true,
-      version: 1,
-      publishedVersion: 1,
-      publishedAt: new Date(),
       steps: {
         create: [
           {
-            version: 1,
             key: "plans",
             type: "message",
             position: 0,
@@ -406,7 +389,6 @@ async function ensurePricingKeywordsWorkflow(
             nextKey: "done",
           },
           {
-            version: 1,
             key: "done",
             type: "end",
             position: 1,

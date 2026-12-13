@@ -240,7 +240,13 @@ export function createZaiProvider(options: {
       });
 
       const decision = parseToolCall(tools, readToolCall(response));
-      if (decision) return decision;
+      if (decision?.kind === "workflow") {
+        return {
+          ...decision,
+          tokensIn: response.usage?.prompt_tokens ?? 0,
+          tokensOut: response.usage?.completion_tokens ?? 0,
+        };
+      }
 
       const text = parseAnswerText(readText(response));
       if (!text) return null;

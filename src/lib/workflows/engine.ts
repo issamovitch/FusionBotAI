@@ -122,7 +122,7 @@ export async function handleWorkflowTurn(
     input.botId,
     "conversation_start",
   );
-  if (!workflow || workflow.publishedVersion === null) return null;
+  if (!workflow) return null;
 
   const run = await store.createRun({
     workflow,
@@ -149,6 +149,11 @@ type RoutingReason = {
   keyword?: string;
   reason?: string;
   fields: Record<string, string>;
+  /** Model/usage of the AI routing call (absent for keyword triggers). */
+  provider?: string;
+  model?: string;
+  tokensIn?: number;
+  tokensOut?: number;
 };
 
 /** Spoken by the bot when a run is stopped but the AI router cannot reply. */
@@ -247,7 +252,7 @@ async function escapeReason(
   const workflow = await store.findWorkflow(run.workflowId);
   if (!workflow) return null;
 
-  const steps = await store.getSteps(workflow.id, run.workflowVersion);
+  const steps = await store.getSteps(workflow.id);
   const step = steps.find((entry) => entry.key === run.currentStepKey);
   if (!step || step.type !== "ask") return null;
 
@@ -372,6 +377,10 @@ async function routeMessage(
     trigger: "intent",
     reason: decision.reason,
     fields,
+    provider: decision.provider,
+    model: decision.model,
+    tokensIn: decision.tokensIn,
+    tokensOut: decision.tokensOut,
   });
   return { type: "workflow", result };
 }
@@ -409,6 +418,14 @@ async function startRoutedWorkflow(
       ...(routing.reason ? { reason: routing.reason } : {}),
       extracted: routing.fields,
       missing: missing.map((field) => field.name),
+      ...(routing.provider ? { provider: routing.provider } : {}),
+      ...(routing.model ? { model: routing.model } : {}),
+      ...(routing.tokensIn !== undefined
+        ? { tokensIn: routing.tokensIn }
+        : {}),
+      ...(routing.tokensOut !== undefined
+        ? { tokensOut: routing.tokensOut }
+        : {}),
     },
   });
 
@@ -626,7 +643,7 @@ export type StartWorkflowInput = {
 };
 
 /**
- * Starts a specific published workflow (used by "go to workflow" buttons).
+ * Starts a specific workflow (used by "go to workflow" buttons).
  * Any run already in progress for this contact is cancelled first, so a
  * visitor can never end up with two competing runs.
  */
@@ -638,11 +655,14 @@ export async function startWorkflow(
   if (
     !workflow ||
     workflow.botId !== input.botId ||
-    !workflow.active ||
-    workflow.publishedVersion === null
+    !workflow.active
   ) {
     return null;
   }
+
+  // An empty flow would start a run that immediately ends: treat it as
+  // unavailable rather than sending an empty reply.
+  if ((await store.getSteps(workflow.id)).length === 0) return null;
 
   const active = await store.findActiveRun(input.contactId);
   if (active) {
@@ -696,7 +716,7 @@ async function execute(
   input: string | null,
   gotoDepth: number,
 ): Promise<EngineResult> {
-  const steps = await store.getSteps(workflow.id, run.workflowVersion);
+  const steps = await store.getSteps(workflow.id);
   const byKey = new Map(steps.map((step) => [step.key, step]));
 
   const variables: Record<string, unknown> = { ...run.variables };
@@ -717,7 +737,9 @@ async function execute(
       variables,
       endReason,
       completedAt:
-        status === "completed" || status === "failed" ? new Date() : null,
+        status === "completed" || status === "failed" || status === "cancelled"
+          ? new Date()
+          : null,
       lastActivityAt: new Date(),
     });
     return result(run, workflow, status, messages, contactUpdated);
@@ -740,12 +762,15 @@ async function execute(
 
     const step = byKey.get(currentKey);
     if (!step) {
+      // The flow was saved while this visitor was inside it and their current
+      // step no longer exists. End the run instead of failing mid-conversation;
+      // the next message is handled normally (AI / another flow).
       await store.log({
         runId: run.id,
         stepKey: currentKey,
-        error: `Step "${currentKey}" not found in version ${run.workflowVersion}.`,
+        error: `Step "${currentKey}" was removed from the saved flow.`,
       });
-      return finish("failed", "missing_step");
+      return finish("cancelled", "step_removed");
     }
 
     if (step.type === "ask") {
@@ -915,13 +940,13 @@ async function execute(
         ? await store.findWorkflow(config.workflowId)
         : null;
 
-      if (!target || target.publishedVersion === null) {
+      if (!target) {
         await store.log({
           runId: run.id,
           stepKey: step.key,
           stepType: "goto",
           output: { to: config.workflowId ?? null },
-          error: "Target workflow is missing or not published.",
+          error: "Target workflow is missing.",
         });
         return finish("failed", "goto_missing");
       }

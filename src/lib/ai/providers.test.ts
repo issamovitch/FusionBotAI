@@ -40,7 +40,6 @@ const ORDER_WORKFLOW: WorkflowSnapshot = {
   keywordMode: "contains",
   requiredFields: [ORDER_FIELD],
   active: true,
-  publishedVersion: 1,
 };
 
 function geminiTransport(
@@ -246,6 +245,9 @@ test("intent routing calls the same workflow tool with the same fields", async (
     workflowId: "wf_order",
     reason: "asks about an order",
     fields: { order_id: "12345" },
+    // Routing usage is reported so the dashboard "Why" panel can show tokens.
+    tokensIn: 20,
+    tokensOut: 5,
   };
 
   assert.deepEqual(results.gemini, expected);
@@ -382,6 +384,9 @@ test("unknown tools and malformed arguments are handled identically", async () =
     workflowId: "wf_order",
     reason: undefined,
     fields: {},
+    // No usage in this fake response, so the token counters default to 0.
+    tokensIn: 0,
+    tokensOut: 0,
   });
   assert.deepEqual(badField.openai, badField.gemini);
 });

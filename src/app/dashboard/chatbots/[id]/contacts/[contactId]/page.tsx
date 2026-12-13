@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth-guard";
 import { parseBlocks } from "@/lib/blocks/schema";
 import { CONTACT_SELECT, toContactRow } from "@/lib/contacts";
 import { db } from "@/lib/db";
+import { listContactRuns } from "@/lib/workflows/runs";
 
 export const metadata: Metadata = { title: "Contact" };
 
@@ -56,6 +57,8 @@ export default async function ContactPage(
     },
   });
 
+  const runs = await listContactRuns(contact.id);
+
   return (
     <ContactDetail
       chatbot={{
@@ -79,6 +82,7 @@ export default async function ContactPage(
         aiModel: message.aiModel,
         live: false,
       }))}
+      runs={runs}
     />
   );
 }

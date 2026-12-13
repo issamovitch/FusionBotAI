@@ -9,6 +9,12 @@ import { Logo } from "@/components/logo";
 import { ROLE_BADGES, ROLE_LABELS } from "@/lib/roles";
 import type { SessionRole } from "@/lib/session-token";
 
+/**
+ * Single page width for every dashboard screen and the footer. Tailwind's
+ * max-w-7xl (80rem / 1280px); change it here only.
+ */
+const PAGE_WIDTH = "mx-auto w-full max-w-7xl";
+
 type ShellUser = {
   email: string;
   role: SessionRole;
@@ -424,12 +430,14 @@ export function DashboardShell({
           </span>
         </header>
 
-        <main className="flex-1 px-4 pt-6 pb-[200px] sm:px-6 lg:px-8 lg:pt-8">
-          <div className="mx-auto w-full max-w-6xl">{children}</div>
+        <main className="flex-1 px-4 pt-6 pb-[100px] sm:px-6 lg:px-8 lg:pt-8">
+          <div className={PAGE_WIDTH}>{children}</div>
         </main>
 
         <footer className="border-t border-zinc-200 px-4 py-4 text-xs text-zinc-500 sm:px-6 lg:px-8">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className={`${PAGE_WIDTH} flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between`}
+          >
             <span>FusionBot AI — AI chatbots for local businesses</span>
             <span className="text-zinc-400">
               Signed in as {ROLE_LABELS[user.role].toLowerCase()}

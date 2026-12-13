@@ -2,16 +2,21 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useTopLoader } from "nextjs-toploader";
 import { useState } from "react";
 
 import { ContactsTable } from "@/components/chatbots/contacts-table";
 import { ShareDialog } from "@/components/chatbots/share-dialog";
+import { AttributesPanel } from "@/components/workflows/attributes-panel";
+import { FlowsPanel } from "@/components/workflows/flows-panel";
+import { TestChatPanel } from "@/components/workflows/test-chat-panel";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { FlagSelect } from "@/components/ui/flag-select";
 import {
   IconArrowLeft,
   IconCheck,
   IconCode,
+  IconSend,
   IconSettings,
   IconShare,
   IconUpload,
@@ -68,7 +73,6 @@ const TABS = [
   "Configurations",
   "Contacts",
   "Variables",
-  "Triggers",
   "Flows",
   "Files",
   "Connections",
@@ -163,18 +167,28 @@ export function ChatbotView({
   chatbot,
   initialTab = "Configurations",
   contacts = [],
+  flowsView = "workflows",
+  initialRunId = null,
 }: {
   chatbot: ChatbotRow;
   initialTab?: (typeof TABS)[number];
   contacts?: ContactRow[];
+  /** Opens the Flows tab straight on the run logs (contact-page links). */
+  flowsView?: "workflows" | "runs";
+  initialRunId?: string | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  // The top bar only reacts to <a> clicks by itself, so every tab that routes
+  // (Contacts, Flows, Variables) starts it manually.
+  const topLoader = useTopLoader();
   const [bot, setBot] = useState(chatbot);
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>(
     initialTab,
   );
   const [layout, setLayout] = useState<"tabs" | "menu">("tabs");
+  const [testOpen, setTestOpen] = useState(false);
+  const [builderDirty, setBuilderDirty] = useState(false);
   const [dialog, setDialog] = useState<{
     type: "code" | "share";
     title: string;
@@ -207,12 +221,29 @@ export function ChatbotView({
   }
 
   function selectTab(tab: (typeof TABS)[number]) {
+    // Switching tabs unmounts the builder: never lose edits silently.
+    if (
+      builderDirty &&
+      activeTab === "Flows" &&
+      tab !== "Flows" &&
+      !window.confirm(
+        "You have unsaved changes in the flow builder. Leave without saving them?",
+      )
+    ) {
+      return;
+    }
+    setBuilderDirty(false);
+
     const target =
       tab === "Contacts"
         ? `/dashboard/chatbots/${bot.id}/contacts`
-        : tab === "Configurations"
-          ? `/dashboard/chatbots/${bot.id}`
-          : null;
+        : tab === "Flows"
+          ? `/dashboard/chatbots/${bot.id}/flows`
+          : tab === "Variables"
+            ? `/dashboard/chatbots/${bot.id}/variables`
+            : tab === "Configurations"
+              ? `/dashboard/chatbots/${bot.id}`
+              : null;
 
     if (!target) {
       setActiveTab(tab);
@@ -224,6 +255,7 @@ export function ChatbotView({
       return;
     }
 
+    topLoader.start();
     router.push(target);
   }
 
@@ -234,6 +266,15 @@ export function ChatbotView({
       <ContactsTable
         chatbotId={bot.id}
         initialContacts={contacts}
+      />
+    ) : activeTab === "Variables" ? (
+      <AttributesPanel botId={bot.id} />
+    ) : activeTab === "Flows" ? (
+      <FlowsPanel
+        botId={bot.id}
+        initialView={flowsView}
+        initialRunId={initialRunId}
+        onBuilderDirty={setBuilderDirty}
       />
     ) : (
       <EmptyPanel title={activeTab} />
@@ -277,6 +318,14 @@ export function ChatbotView({
             <IconArrowLeft />
             Back
           </Link>
+          <button
+            type="button"
+            onClick={() => setTestOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50"
+          >
+            <IconSend />
+            Test chat
+          </button>
           <button
             type="button"
             onClick={openShare}
@@ -362,6 +411,14 @@ export function ChatbotView({
           </div>
         </div>
       )}
+
+      {testOpen ? (
+        <TestChatPanel
+          botId={bot.id}
+          variant="floating"
+          onClose={() => setTestOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

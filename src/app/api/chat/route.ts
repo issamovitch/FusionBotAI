@@ -12,6 +12,7 @@ import type { RealtimeMessage } from "@/lib/realtime/types";
 import { rateLimit, sweepRateLimits } from "@/lib/rate-limit";
 import { persistWorkflowMessages } from "@/lib/workflows/messages";
 import { runWorkflowTurn } from "@/lib/workflows/runtime";
+import { maybeCleanupWorkflowLogs } from "@/lib/workflows/runs";
 import type { WorkflowTurnOutcome } from "@/lib/workflows/types";
 import {
   clientCountry,
@@ -64,6 +65,7 @@ export async function GET(request: Request) {
   const visitorId = (url.searchParams.get("visitorId") ?? "").trim();
   const channel = normalizeChannel(url.searchParams.get("channel"));
 
+  if (channel === "test") return json({ error: "Invalid channel." }, 400);
   if (!botKey) return json({ error: "Missing chatbot." }, 400);
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return json({ error: "Missing visitor id." }, 400);
@@ -144,6 +146,7 @@ export async function POST(request: Request) {
       : undefined;
 
   if (!botKey) return json({ error: "Missing chatbot." }, 400);
+  if (channel === "test") return json({ error: "Invalid channel." }, 400);
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return json({ error: "Missing visitor id." }, 400);
   }
@@ -151,6 +154,8 @@ export async function POST(request: Request) {
   if (message.length > 4000) {
     return json({ error: "That message is too long (4000 characters max)." }, 400);
   }
+
+  void maybeCleanupWorkflowLogs();
 
   const bot = await db.bot.findFirst({
     where: { OR: [{ publicId: botKey }, { id: botKey }] },

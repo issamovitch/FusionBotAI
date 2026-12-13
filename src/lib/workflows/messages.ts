@@ -45,17 +45,23 @@ export async function persistWorkflowMessages({
   contactId,
   channel,
   messages,
+  isTest = false,
 }: {
   botId: string;
   contactId: string;
   channel: string;
   messages: OutboundMessage[];
+  /**
+   * Test-chat replies are stored for the test contact but never broadcast (the
+   * panel is not a realtime consumer) and skip link-preview enrichment.
+   */
+  isTest?: boolean;
 }): Promise<RealtimeMessage[]> {
   const events: RealtimeMessage[] = [];
 
   for (const outbound of messages) {
     const prepared = await prepareBlocksForStorage(outbound.blocks);
-    const blocks = await applyCachedLinkPreviews(prepared);
+    const blocks = isTest ? prepared : await applyCachedLinkPreviews(prepared);
 
     const row = await db.message.create({
       data: {
@@ -80,6 +86,8 @@ export async function persistWorkflowMessages({
       blocks,
     };
     events.push(event);
+
+    if (isTest) continue;
 
     await broadcastMessage({ botId, contactId, message: event });
 

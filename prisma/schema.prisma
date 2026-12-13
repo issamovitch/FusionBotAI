@@ -322,10 +322,11 @@ model PasswordResetToken {
 // ---------------------------------------------------------------------------
 // Workflows
 //
-// A workflow is a small state machine the AI can run for one chatbot. Drafts
-// live as steps with `version = 0`; publishing copies them into an immutable
-// numbered snapshot (1, 2, …) so runs that are already in progress keep the
-// graph they started with.
+// ---------------------------------------------------------------------------
+// A workflow is a small state machine the AI can run for one chatbot. There is
+// exactly one saved copy of each flow: saving in the builder replaces it and it
+// is live immediately. Visitors already inside a flow continue on the updated
+// graph; if their current step was deleted the run ends safely.
 // ---------------------------------------------------------------------------
 
 model Workflow {
@@ -341,11 +342,6 @@ model Workflow {
   /// Fields the workflow needs: [{ name, type, pattern?, saveTo?, … }].
   requiredFields     Json                @default("[]")
   active             Boolean             @default(true)
-  /// Current draft revision, shown in the builder.
-  version            Int                 @default(1)
-  /// Number of the published step snapshot, null until first publish.
-  publishedVersion   Int?
-  publishedAt        DateTime?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
@@ -360,12 +356,13 @@ model Workflow {
 model WorkflowStep {
   id         String           @id @default(cuid())
   workflowId String
-  /// 0 = draft, otherwise the published snapshot number.
-  version    Int
   /// Stable key referenced by nextKey / branches / runs.
   key        String
   type       WorkflowStepType
   position   Int              @default(0)
+  /// Canvas coordinates in the dashboard builder.
+  x          Float            @default(0)
+  y          Float            @default(0)
   /// Type-specific settings (message text/blocks, ask field, goto target…).
   config     Json             @default("{}")
   /// Linear successor. Null ends the run.
@@ -377,15 +374,13 @@ model WorkflowStep {
 
   workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
 
-  @@unique([workflowId, version, key])
-  @@index([workflowId, version])
+  @@unique([workflowId, key])
+  @@index([workflowId])
 }
 
 model WorkflowRun {
   id              String            @id @default(cuid())
   workflowId      String
-  /// Snapshot of the workflow used by this run.
-  workflowVersion Int
   botId           String
   contactId       String
   channel         String            @default("web")

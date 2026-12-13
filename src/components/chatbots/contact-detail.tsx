@@ -24,6 +24,7 @@ import {
   IconUser,
 } from "@/components/ui/icons";
 import { languageName, contactDisplayName, type ContactAttributeRow, type ContactRow } from "@/lib/contacts";
+import type { ContactRunRow } from "@/lib/workflows/diagnostics";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { playMessageSound } from "@/lib/sound";
 import { toastSuccess } from "@/lib/toast";
@@ -73,6 +74,7 @@ export function ContactDetail({
   contact,
   attributes: initialAttributes,
   messages,
+  runs = [],
 }: {
   chatbot: {
     id: string;
@@ -84,6 +86,7 @@ export function ContactDetail({
   contact: ContactRow;
   attributes: ContactAttributeRow[];
   messages: Message[];
+  runs?: ContactRunRow[];
 }) {
   const router = useRouter();
   const [firstName, setFirstName] = useState(contact.firstName ?? "");
@@ -864,6 +867,55 @@ export function ContactDetail({
           </form>
         </section>
       </div>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+              <IconBolt />
+              Workflow runs
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Flows this conversation went through. Open a run to see its routing
+              decision and every step.
+            </p>
+          </div>
+        </div>
+
+        {runs.length === 0 ? (
+          <p className="mt-4 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-6 text-center text-xs text-zinc-500">
+            This contact has not entered a workflow yet.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-zinc-100">
+            {runs.map((run) => (
+              <li
+                key={run.id}
+                className="flex flex-wrap items-center gap-2 py-2 text-xs text-zinc-600"
+              >
+                <Link
+                  href={`/dashboard/chatbots/${chatbot.id}/flows?runs=1&run=${run.id}`}
+                  className="font-semibold text-zinc-900 no-underline hover:text-brand-700"
+                >
+                  {run.workflowName}
+                </Link>
+                <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-zinc-600">
+                  {run.status}
+                </span>
+                <span className="text-[11px] text-zinc-500">
+                  {formatDateTime(run.startedAt)}
+                </span>
+                <Link
+                  href={`/dashboard/chatbots/${chatbot.id}/flows?runs=1&run=${run.id}`}
+                  className="ml-auto text-[11px] font-semibold text-brand-700 no-underline hover:underline"
+                >
+                  View timeline
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

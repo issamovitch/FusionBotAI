@@ -226,7 +226,13 @@ export function createOpenAiProvider(options: {
       });
 
       const decision = parseToolCall(tools, readToolCall(response));
-      if (decision) return decision;
+      if (decision?.kind === "workflow") {
+        return {
+          ...decision,
+          tokensIn: response.usage?.input_tokens ?? 0,
+          tokensOut: response.usage?.output_tokens ?? 0,
+        };
+      }
 
       const text = parseAnswerText(readOutputText(response));
       if (!text) return null;

@@ -32,7 +32,7 @@ export async function OPTIONS() {
  * POST /api/chat/workflow
  * { botId, visitorId, workflowId, channel = "web" }
  *
- * Starts a published workflow directly, used by "go to workflow" buttons.
+ * Starts a saved workflow directly, used by "go to workflow" buttons.
  * The visitor must already have a contact for this chatbot.
  */
 export async function POST(request: Request) {
@@ -58,6 +58,7 @@ export async function POST(request: Request) {
   const channel = normalizeChannel(payload.channel);
 
   if (!botKey) return json({ error: "Missing chatbot." }, 400);
+  if (channel === "test") return json({ error: "Invalid channel." }, 400);
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return json({ error: "Missing visitor id." }, 400);
   }

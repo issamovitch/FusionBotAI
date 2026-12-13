@@ -120,10 +120,10 @@ export function createAiService({
       const { value, provider } = await run("routeIntent", (entry) =>
         entry.routeIntent(request),
       );
-      if (value?.kind === "answer") {
-        return { ...value, provider: provider.name, model: provider.model };
-      }
-      return value;
+      if (!value) return value;
+      // The routing call answers or picks a workflow; the dashboard shows
+      // which model did it and how many tokens it used.
+      return { ...value, provider: provider.name, model: provider.model };
     },
 
     async checkTopicChange(request) {

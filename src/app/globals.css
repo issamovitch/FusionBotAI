@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @theme {
+  /* Widest dashboard page width used by `max-w-7xl` (dashboard shell). */
+  --container-7xl: 100rem;
   --color-brand-50: #eef2ff;
   --color-brand-100: #e0e7ff;
   --color-brand-200: #c7d2fe;

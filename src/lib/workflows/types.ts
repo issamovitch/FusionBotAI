@@ -133,7 +133,6 @@ export type WorkflowSnapshot = {
   keywordMode: WorkflowKeywordMode;
   requiredFields: RequiredField[];
   active: boolean;
-  publishedVersion: number | null;
 };
 
 export type WorkflowStepSnapshot = {
@@ -148,7 +147,6 @@ export type WorkflowStepSnapshot = {
 export type RunSnapshot = {
   id: string;
   workflowId: string;
-  workflowVersion: number;
   botId: string;
   contactId: string;
   channel: string;
@@ -197,14 +195,11 @@ export interface WorkflowStore {
     trigger: WorkflowTrigger,
   ): Promise<WorkflowSnapshot | null>;
   /**
-   * Every workflow the router may start for this bot: active, published and
-   * triggered by a keyword or a natural-language intent.
+   * Every workflow the router may start for this bot: active, triggered by a
+   * keyword or a natural-language intent, and with at least one saved step.
    */
   listRoutableWorkflows(botId: string): Promise<WorkflowSnapshot[]>;
-  getSteps(
-    workflowId: string,
-    version: number,
-  ): Promise<WorkflowStepSnapshot[]>;
+  getSteps(workflowId: string): Promise<WorkflowStepSnapshot[]>;
   createRun(input: CreateRunInput): Promise<RunSnapshot>;
   updateRun(runId: string, patch: RunPatch): Promise<void>;
   log(entry: RunLogInput): Promise<void>;
@@ -267,6 +262,11 @@ export type IntentRouteDecision =
       reason?: string;
       /** Values Gemini found in the conversation, already strings. */
       fields: Record<string, string>;
+      /** Usage of the routing call, shown in the test-chat "Why" panel. */
+      tokensIn?: number;
+      tokensOut?: number;
+      provider?: "gemini" | "openai" | "zai";
+      model?: string;
     };
 
 export type IntentResolutionInput = {

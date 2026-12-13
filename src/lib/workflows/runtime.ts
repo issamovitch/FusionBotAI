@@ -12,7 +12,7 @@ import type { WorkflowTurnOutcome } from "@/lib/workflows/types";
  * bot's intent router.
  *
  * Keyword triggers never reach the AI; intent routing reads the conversation
- * and either answers directly or picks one of the bot's published workflows.
+ * and either answers directly or picks one of the bot's saved workflows.
  * `ai` is the per-bot service (provider/model/key), so routing and escape
  * checks use the same settings as normal chat answers.
  */
@@ -39,7 +39,7 @@ export async function runWorkflowTurn(
   );
 }
 
-/** Starts a published workflow directly (button actions, phase 2+). */
+/** Starts a saved workflow directly (button actions, phase 2+). */
 export async function startWorkflowRun(
   input: StartWorkflowInput,
 ): Promise<Awaited<ReturnType<typeof startWorkflow>>> {
