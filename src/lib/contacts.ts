@@ -25,30 +25,12 @@ export const CONTACT_SELECT = {
   isMobile: true,
   isTablet: true,
   isDesktop: true,
-  customFields: true,
   firstSeen: true,
   lastSeen: true,
   _count: { select: { messages: true } },
 } as const;
 
 type ContactRecord = Prisma.ContactGetPayload<{ select: typeof CONTACT_SELECT }>;
-
-/** A per-bot extra contact field defined by the agency. */
-export type ContactAttributeRow = {
-  id: string;
-  name: string;
-  key: string;
-  type: string;
-};
-
-function stringRecord(value: Prisma.JsonValue): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const output: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry === "string") output[key] = entry;
-  }
-  return output;
-}
 
 export type ContactRow = {
   id: string;
@@ -75,7 +57,6 @@ export type ContactRow = {
   isMobile: boolean;
   isTablet: boolean;
   isDesktop: boolean;
-  customFields: Record<string, string>;
   messages: number;
   firstSeen: string;
   lastSeen: string;
@@ -144,7 +125,6 @@ export function toContactRow(contact: ContactRecord): ContactRow {
     isMobile: contact.isMobile,
     isTablet: contact.isTablet,
     isDesktop: contact.isDesktop,
-    customFields: stringRecord(contact.customFields),
     messages: contact._count.messages,
     firstSeen: contact.firstSeen.toISOString(),
     lastSeen: contact.lastSeen.toISOString(),

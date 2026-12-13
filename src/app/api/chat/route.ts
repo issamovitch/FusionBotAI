@@ -1,19 +1,13 @@
-import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 
-import { parseBlocks } from "@/lib/blocks/schema";
 import { db } from "@/lib/db";
 import { describeAiFailure, resolveBotAi } from "@/lib/ai/bot";
 import { FREE_REPLY_MAX_OUTPUT_TOKENS } from "@/lib/ai/free-usage";
 import { currentFreeUsage, recordBotFreeReply } from "@/lib/ai/usage";
 import { sendAiKeyFailureEmail } from "@/lib/email";
-import { broadcastContactsChanged, broadcastMessage } from "@/lib/realtime/events";
+import { broadcastMessage } from "@/lib/realtime/events";
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { rateLimit, sweepRateLimits } from "@/lib/rate-limit";
-import { persistWorkflowMessages } from "@/lib/workflows/messages";
-import { runWorkflowTurn } from "@/lib/workflows/runtime";
-import { maybeCleanupWorkflowLogs } from "@/lib/workflows/runs";
-import type { WorkflowTurnOutcome } from "@/lib/workflows/types";
 import {
   clientCountry,
   clientIp,
@@ -65,7 +59,6 @@ export async function GET(request: Request) {
   const visitorId = (url.searchParams.get("visitorId") ?? "").trim();
   const channel = normalizeChannel(url.searchParams.get("channel"));
 
-  if (channel === "test") return json({ error: "Invalid channel." }, 400);
   if (!botKey) return json({ error: "Missing chatbot." }, 400);
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return json({ error: "Missing visitor id." }, 400);
@@ -91,22 +84,18 @@ export async function GET(request: Request) {
       id: true,
       role: true,
       content: true,
-      parts: true,
       createdAt: true,
     },
   });
 
   return json({
     contactId: contact.id,
-    messages: rows
-      .reverse()
-      .map((row) => ({
-        id: row.id,
-        role: row.role,
-        content: row.content,
-        blocks: parseBlocks(row.parts),
-        createdAt: row.createdAt.toISOString(),
-      })),
+    messages: rows.reverse().map((row) => ({
+      id: row.id,
+      role: row.role,
+      content: row.content,
+      createdAt: row.createdAt.toISOString(),
+    })),
   });
 }
 
@@ -115,7 +104,8 @@ export async function GET(request: Request) {
  * { botId, visitorId, message, channel = "web" }
  *
  * Upserts the visitor contact, stores the message, loads the last 20 messages
- * and asks Gemini for a reply. The API key never leaves the server.
+ * and asks the bot's AI provider for a reply. The API key never leaves the
+ * server.
  */
 export async function POST(request: Request) {
   let body: unknown;
@@ -146,7 +136,6 @@ export async function POST(request: Request) {
       : undefined;
 
   if (!botKey) return json({ error: "Missing chatbot." }, 400);
-  if (channel === "test") return json({ error: "Invalid channel." }, 400);
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return json({ error: "Missing visitor id." }, 400);
   }
@@ -154,8 +143,6 @@ export async function POST(request: Request) {
   if (message.length > 4000) {
     return json({ error: "That message is too long (4000 characters max)." }, 400);
   }
-
-  void maybeCleanupWorkflowLogs();
 
   const bot = await db.bot.findFirst({
     where: { OR: [{ publicId: botKey }, { id: botKey }] },
@@ -165,7 +152,6 @@ export async function POST(request: Request) {
       createdAt: true,
       instructions: true,
       systemPrompt: true,
-      temperature: true,
       fallbackMessage: true,
       maxOutputTokens: true,
       aiAccess: true,
@@ -236,8 +222,8 @@ export async function POST(request: Request) {
     );
   }
 
-  // Free bots have a monthly AI reply quota. At the cap, keyword/workflow
-  // replies keep working and the AI path answers with the fallback message.
+  // Free bots have a monthly AI reply quota. At the cap the visitor gets the
+  // bot's fallback message instead of another model call.
   const freeUsage =
     botAi.access === "free"
       ? await currentFreeUsage({ id: bot.id, createdAt: bot.createdAt }, now)
@@ -271,14 +257,12 @@ export async function POST(request: Request) {
   /** Stores and broadcasts one assistant message (AI answer or fallback). */
   async function saveAssistant({
     text,
-    parts,
     tokensIn = 0,
     tokensOut = 0,
     model,
     aiReply = false,
   }: {
     text: string;
-    parts?: unknown[];
     tokensIn?: number;
     tokensOut?: number;
     model?: string | null;
@@ -295,10 +279,6 @@ export async function POST(request: Request) {
         tokensOut,
         ...(model ? { aiModel: model } : {}),
         aiReply,
-        parts:
-          parts && parts.length > 0
-            ? (parts as Prisma.InputJsonValue)
-            : ([{ text }] as Prisma.InputJsonValue),
       },
       select: { id: true, createdAt: true },
     });
@@ -341,7 +321,6 @@ export async function POST(request: Request) {
       channel,
       role: "user",
       content: message,
-      parts: [{ text: message }] as Prisma.InputJsonValue,
     },
     select: { id: true, createdAt: true },
   });
@@ -365,184 +344,84 @@ export async function POST(request: Request) {
     message: userEvent,
   });
 
-  // An active workflow owns the conversation; it asks for fields and only
-  // hands back to the knowledge base once its run has finished. With no active
-  // run, the same call does keyword and AI routing (phase 3).
-  const messageCount = await db.message.count({
-    where: { contactId: contact.id },
-  });
-
-  // History is needed by the AI router before any workflow decision, and is
-  // reused for the knowledge-base answer below.
-  const recent = await db.message.findMany({
-    where: { contactId: contact.id },
-    orderBy: { createdAt: "desc" },
-    take: HISTORY_LIMIT,
-    select: { role: true, content: true, parts: true },
-  });
-
-  const historyRows = recent.slice().reverse();
-  const history = historyRows.map((entry) => ({
-    role: entry.role,
-    content: entry.content,
-    parts: entry.parts,
-  }));
-  const systemInstruction = (bot.instructions || bot.systemPrompt || "").trim();
-
-  let turn: WorkflowTurnOutcome = { type: "none" };
-  try {
-    turn = await runWorkflowTurn(
-      {
-        botId: bot.id,
-        contactId: contact.id,
-        channel,
-        message,
-        isFirstMessage: messageCount === 1,
-        history: historyRows.map((entry) => ({
-          role: entry.role,
-          content: entry.content,
-        })),
-        systemInstruction,
-      },
-      botAi.service,
-      // At the free cap, keyword triggers and workflow steps still run; the
-      // AI router is skipped so no further AI tokens are spent.
-      { allowAi: !freeLimitReached },
-    );
-  } catch (error) {
-    // A broken workflow must never take the chat down; fall back to the AI.
-    console.error(
-      "Workflow routing failed:",
-      error instanceof Error ? error.message : "unknown error",
-    );
-  }
-
-  if (turn.type === "workflow" && turn.result.messages.length > 0) {
-    const workflowTurn = turn.result;
-
-    const assistantEvents = await persistWorkflowMessages({
-      botId: bot.id,
-      contactId: contact.id,
-      channel,
-      messages: workflowTurn.messages,
-    });
-
-    // An Ask wrote to the contact: refresh the contact page and contacts list.
-    if (workflowTurn.contactUpdated) {
-      await broadcastContactsChanged({
-        botId: bot.id,
-        contactId: contact.id,
-      });
-    }
-
-    return json({
-      reply: workflowTurn.messages
-        .map((outbound) => outbound.text)
-        .filter(Boolean)
-        .join("\n\n"),
-      contactId: contact.id,
-      messages: [userEvent, ...assistantEvents],
-      workflow: {
-        id: workflowTurn.workflowId,
-        name: workflowTurn.workflowName,
-        status: workflowTurn.status,
-      },
-    });
-  }
-
-  // The free cap is only reached with no keyword/workflow reply: answer with
-  // the bot's fallback message instead of calling the model.
   if (freeLimitReached) {
     return sendFallback({ limitReached: true });
   }
 
+  const recent = await db.message.findMany({
+    where: { contactId: contact.id },
+    orderBy: { createdAt: "desc" },
+    take: HISTORY_LIMIT,
+    select: { role: true, content: true },
+  });
+
+  const history = recent
+    .slice()
+    .reverse()
+    .map((entry) => ({ role: entry.role, content: entry.content }));
+  const systemInstruction = (bot.instructions || bot.systemPrompt || "").trim();
+
+  // Free replies are capped so one message cannot cost much more than a
+  // normal answer; own-key bots use their configured limit.
+  const maxOutputTokens =
+    botAi.access === "free"
+      ? Math.min(bot.maxOutputTokens, FREE_REPLY_MAX_OUTPUT_TOKENS)
+      : bot.maxOutputTokens;
+
   let reply: {
     text: string;
-    parts: unknown[];
     tokensIn: number;
     tokensOut: number;
     model?: string;
   };
-  let aiGenerated = false;
 
-  if (turn.type === "unavailable") {
-    // The router already hit the model quota; a second call could only fail.
-    // An own-key failure uses the fallback message, never a platform key.
+  try {
+    reply = await botAi.service.chat({
+      systemInstruction,
+      history,
+      maxOutputTokens,
+    });
+  } catch (error) {
+    const status =
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      typeof (error as { status?: unknown }).status === "number"
+        ? (error as { status: number }).status
+        : 0;
+
+    // A rejected/expired own key is a configuration problem: tell the owner
+    // already did (via onOwnKeyError) and show the fallback to the visitor.
     if (botAi.usesOwnKey) return sendFallback();
-    return NextResponse.json(
-      { error: UNAVAILABLE_MESSAGE, contactId: contact.id },
-      { status: 429, headers: CORS_HEADERS },
-    );
-  }
 
-  if (turn.type === "answer") {
-    // The intent router answered the message itself, so the model is not
-    // called a second time.
-    reply = {
-      text: turn.answer.text,
-      parts: turn.answer.parts ?? [{ text: turn.answer.text }],
-      tokensIn: turn.answer.tokensIn,
-      tokensOut: turn.answer.tokensOut,
-      model: turn.answer.model,
-    };
-    aiGenerated = Boolean(reply.text.trim());
-  } else {
-    // Free replies are capped so one message cannot cost much more than a
-    // normal answer; own-key bots use their configured limit.
-    const maxOutputTokens =
-      botAi.access === "free"
-        ? Math.min(bot.maxOutputTokens, FREE_REPLY_MAX_OUTPUT_TOKENS)
-        : bot.maxOutputTokens;
-
-    try {
-      reply = await botAi.service.chat({
-        systemInstruction,
-        history,
-        maxOutputTokens,
-      });
-      aiGenerated = Boolean(reply.text.trim());
-    } catch (error) {
-      const status =
-        typeof error === "object" &&
-        error !== null &&
-        "status" in error &&
-        typeof (error as { status?: unknown }).status === "number"
-          ? (error as { status: number }).status
-          : 0;
-
-      // A rejected/expired own key is a configuration problem: tell the owner
-      // already did (via onOwnKeyError) and show the fallback to the visitor.
-      if (botAi.usesOwnKey) return sendFallback();
-
-      if (status === 429) {
-        return NextResponse.json(
-          { error: UNAVAILABLE_MESSAGE, contactId: contact.id },
-          { status: 429, headers: CORS_HEADERS },
-        );
-      }
-
-      console.error(
-        "[chat] AI request failed:",
-        error instanceof Error ? error.message : "unknown error",
+    if (status === 429) {
+      return NextResponse.json(
+        { error: UNAVAILABLE_MESSAGE, contactId: contact.id },
+        { status: 429, headers: CORS_HEADERS },
       );
-      return json({ error: FAILED_MESSAGE, contactId: contact.id }, 502);
     }
+
+    console.error(
+      "[chat] AI request failed:",
+      error instanceof Error ? error.message : "unknown error",
+    );
+    return json({ error: FAILED_MESSAGE, contactId: contact.id }, 502);
   }
 
   const text = reply.text?.trim() || botFallback;
+  const aiGenerated = Boolean(reply.text?.trim());
   const answerModel = aiGenerated ? (reply.model ?? botAi.model) : null;
 
   const assistantEvent = await saveAssistant({
     text,
-    parts: reply.parts,
     tokensIn: reply.tokensIn,
     tokensOut: reply.tokensOut,
     model: answerModel,
     aiReply: aiGenerated,
   });
 
-  // Count only AI-generated replies for free bots; workflow, keyword and
-  // fallback messages never reach this counter.
+  // Count only AI-generated replies for free bots; fallback messages never
+  // reach this counter.
   if (botAi.access === "free" && aiGenerated) {
     try {
       await recordBotFreeReply({

@@ -18,7 +18,7 @@ export async function GET(_request: Request, { params }: Params) {
   if (!botId) return jsonError("Chatbot not found", 404);
 
   const contacts = await db.contact.findMany({
-    where: { botId, channel: { not: "test" } },
+    where: { botId },
     orderBy: { lastSeen: "desc" },
     select: CONTACT_SELECT,
   });

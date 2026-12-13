@@ -45,7 +45,6 @@ export async function POST(request: Request, { params }: Params) {
       channel: contact.channel,
       role: "admin",
       content: parsed.data.content,
-      parts: [{ text: parsed.data.content }],
       senderName: auth.user.email,
     },
     select: {

@@ -193,21 +193,6 @@ export const contactSchema = z.object({
     .regex(/^[a-z]{2}$/, "Invalid language")
     .optional(),
   avatarUrl: dataUrl.optional().default(""),
-  /** Custom attribute values keyed by ContactAttribute.id. */
-  customFields: z
-    .record(z.string().max(64), z.string().trim().max(2000))
-    .optional()
-    .default({}),
-});
-
-/** Agency-defined extra field shown on the contact page. */
-export const contactAttributeSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, "Attribute name is required")
-    .max(60, "Attribute name is too long"),
-  type: z.enum(["text", "email", "phone", "number"]).default("text"),
 });
 
 /** Admin reply from the dashboard. */

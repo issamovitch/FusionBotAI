@@ -56,12 +56,7 @@ export const CHATBOT_SELECT = {
   status: true,
   createdAt: true,
   agency: { select: { email: true } },
-  _count: {
-    select: {
-      leads: true,
-      contacts: { where: { channel: { not: "test" } } },
-    },
-  },
+  _count: { select: { leads: true, contacts: true } },
 } as const;
 
 type ChatbotRecord = Prisma.BotGetPayload<{ select: typeof CHATBOT_SELECT }>;

@@ -36,31 +36,38 @@ enum MessageRole {
   admin
 }
 
-enum WorkflowTriggerType {
+/// What starts a flow. `ai` triggers are exposed to the model as tools.
+enum FlowTriggerType {
+  none
   conversation_start
-  intent
-  keyword
+  ai
 }
 
-enum WorkflowKeywordMode {
-  contains
-  exact
-}
-
-enum WorkflowStepType {
-  message
-  ask
+/// Every node type a flow chain can contain (see the Flows spec).
+enum FlowStepType {
+  text
+  image
+  gif
+  video
+  audio
+  file
+  link
+  buttons
+  quick_replies
+  card
+  carousel
+  list
+  embed
+  typing_delay
   condition
-  goto
-  end
-}
-
-enum WorkflowRunStatus {
-  running
-  waiting
-  completed
-  failed
-  cancelled
+  ai
+  set_variable
+  api_request
+  run_flow
+  update_contact
+  send_email
+  handoff
+  stripe_checkout
 }
 
 model User {
@@ -116,6 +123,8 @@ model Bot {
   // Agency key, encrypted with ENCRYPTION_KEY. Never sent to the browser.
   apiKey               String?
   apiKeyProvider       String?
+  /// This bot's own Stripe secret key (encrypted), used by Stripe checkout nodes.
+  stripeSecretKey      String?
   lastAiError          String?
   lastAiErrorAt        DateTime?
   instructions         String?
@@ -127,15 +136,15 @@ model Bot {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  agency        User           @relation("AgencyBots", fields: [agencyId], references: [id], onDelete: Cascade)
+  agency        User               @relation("AgencyBots", fields: [agencyId], references: [id], onDelete: Cascade)
   contacts      Contact[]
   chunks        Chunk[]
   messages      Message[]
   leads         Lead[]
-  workflows     Workflow[]
-  workflowRuns  WorkflowRun[]
-  contactAttributes ContactAttribute[]
   aiUsage       BotAiUsage[]
+  flows         Flow[]
+  contactAttributes ContactAttribute[]
+  botVariables  BotVariable[]
 
   @@index([agencyId])
   @@index([status])
@@ -192,6 +201,10 @@ model Contact {
   gender    String?
   notes     String?
   avatarUrl String?
+  /// Free-form tags on the contact (managed by flows and the contact page).
+  tags      String[] @default([])
+  /// Set when a flow hands the conversation to a human; the bot stays paused.
+  handoffAt DateTime?
 
   // Parsed from the user agent when the visitor is upserted.
   browser         String?
@@ -203,32 +216,12 @@ model Contact {
   isTablet        Boolean @default(false)
   isDesktop       Boolean @default(false)
 
-  /// Values of this bot's custom attributes, keyed by ContactAttribute.id.
-  customFields Json @default("{}")
-
-  bot      Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
-  messages Message[]
-
-  workflowRuns WorkflowRun[]
+  bot             Bot                    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  messages        Message[]
+  attributeValues ContactAttributeValue[]
 
   @@unique([botId, channel, visitorId])
   @@index([botId, lastSeen])
-}
-
-/// Extra contact fields an agency defines per chatbot (e.g. "Company").
-model ContactAttribute {
-  id        String   @id @default(cuid())
-  botId     String
-  name      String
-  key       String
-  type      String   @default("text")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
-
-  @@unique([botId, key])
-  @@index([botId])
 }
 
 model Message {
@@ -238,7 +231,8 @@ model Message {
   channel   String      @default("web")
   role      MessageRole
   content   String
-  parts     Json?
+  /// Rendered rich payload produced by a flow node (null for plain messages).
+  payload   Json?
   tokensIn  Int         @default(0)
   tokensOut Int         @default(0)
   /** Provider model id that produced this answer (assistant messages). */
@@ -320,107 +314,114 @@ model PasswordResetToken {
 }
 
 // ---------------------------------------------------------------------------
-// Workflows
+// Flows
 //
-// ---------------------------------------------------------------------------
-// A workflow is a small state machine the AI can run for one chatbot. There is
-// exactly one saved copy of each flow: saving in the builder replaces it and it
-// is live immediately. Visitors already inside a flow continue on the updated
-// graph; if their current step was deleted the run ends safely.
+// A flow is a chain of nodes run from its Start node. The Start node holds the
+// trigger (none / conversation start / AI); flow settings are only the name and
+// the on/off switch. Flows never pause: data collection before an AI trigger
+// and branching through buttons that run other flows.
 // ---------------------------------------------------------------------------
 
-model Workflow {
-  id                 String              @id @default(cuid())
+model Flow {
+  id                 String           @id @default(cuid())
   botId              String
   name               String
-  triggerType        WorkflowTriggerType @default(intent)
-  /// Plain-language description the AI uses to decide when to run it.
-  triggerDescription String              @default("")
-  /// Words/phrases that start a `keyword` trigger without calling the AI.
-  keywords           Json                @default("[]")
-  keywordMode        WorkflowKeywordMode @default(contains)
-  /// Fields the workflow needs: [{ name, type, pattern?, saveTo?, … }].
-  requiredFields     Json                @default("[]")
-  active             Boolean             @default(true)
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  active             Boolean          @default(true)
+  triggerType        FlowTriggerType  @default(none)
+  /// Display name of an AI trigger, natural language and unique per bot.
+  triggerName        String           @default("")
+  /// When the AI should use this trigger.
+  triggerDescription String           @default("")
+  /// AI trigger parameters: [{ key, name, description, type, variable }].
+  triggerParameters  Json             @default("[]")
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
-  bot   Bot           @relation(fields: [botId], references: [id], onDelete: Cascade)
-  steps WorkflowStep[]
-  runs  WorkflowRun[]
+  bot   Bot        @relation(fields: [botId], references: [id], onDelete: Cascade)
+  steps FlowStep[]
 
+  @@index([botId])
   @@index([botId, triggerType])
-  @@index([botId, active])
 }
 
-model WorkflowStep {
-  id         String           @id @default(cuid())
-  workflowId String
-  /// Stable key referenced by nextKey / branches / runs.
-  key        String
-  type       WorkflowStepType
-  position   Int              @default(0)
-  /// Canvas coordinates in the dashboard builder.
-  x          Float            @default(0)
-  y          Float            @default(0)
-  /// Type-specific settings (message text/blocks, ask field, goto target…).
-  config     Json             @default("{}")
-  /// Linear successor. Null ends the run.
-  nextKey    String?
-  /// Condition routing: { rules: [{ variable, operator, value, next }], else }.
-  branches   Json?
-  createdAt  DateTime         @default(now())
-  updatedAt  DateTime         @updatedAt
+model FlowStep {
+  id        String       @id @default(cuid())
+  flowId    String
+  /// Stable key referenced by nextKey / branches (never the node's label).
+  key       String
+  type      FlowStepType
+  /// Display order in the canvas.
+  position  Int          @default(0)
+  /// Canvas coordinates.
+  x         Float        @default(0)
+  y         Float        @default(0)
+  /// Node settings (text, media URL, API request, prompt, buttons…).
+  config    Json         @default("{}")
+  /// Single output target. Null ends the flow.
+  nextKey   String?
+  /// Extra outputs: { else?, success?, error? } (condition/API branches).
+  branches  Json?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
 
-  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  flow Flow @relation(fields: [flowId], references: [id], onDelete: Cascade)
 
-  @@unique([workflowId, key])
-  @@index([workflowId])
+  @@unique([flowId, key])
+  @@index([flowId])
 }
 
-model WorkflowRun {
-  id              String            @id @default(cuid())
-  workflowId      String
-  botId           String
-  contactId       String
-  channel         String            @default("web")
-  status          WorkflowRunStatus @default(running)
-  /// Step awaiting input, or the next step to execute.
-  currentStepKey  String?
-  variables       Json              @default("{}")
-  /// Required fields still to collect before the workflow starts.
-  pendingFields   Json              @default("[]")
-  endReason       String?
-  startedAt       DateTime          @default(now())
-  lastActivityAt  DateTime          @default(now())
-  completedAt     DateTime?
+/// An agency-defined extra contact field (e.g. "Company").
+model ContactAttribute {
+  id        String   @id @default(cuid())
+  botId     String
+  name      String
+  /// Immutable placeholder key used as {key}; generated from the name.
+  key       String
+  /// text | name | email | phone | number | date
+  type      String   @default("text")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
-  contact  Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  bot      Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
-  logs     RunLog[]
+  bot    Bot                    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  values ContactAttributeValue[]
 
-  @@index([contactId, status])
-  @@index([botId, status])
-  @@index([workflowId])
+  @@unique([botId, key])
+  @@index([botId])
 }
 
-model RunLog {
-  id        String            @id @default(cuid())
-  runId     String
-  stepKey   String?
-  stepType  WorkflowStepType?
-  input     Json?
-  output    Json?
-  error     String?
-  createdAt DateTime          @default(now())
+/// One value per contact and custom attribute.
+model ContactAttributeValue {
+  id          String   @id @default(cuid())
+  contactId   String
+  attributeId String
+  value       String
+  updatedAt   DateTime @updatedAt
 
-  run WorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  contact   Contact          @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  attribute ContactAttribute @relation(fields: [attributeId], references: [id], onDelete: Cascade)
 
-  @@index([runId, createdAt])
+  @@unique([contactId, attributeId])
+  @@index([attributeId])
 }
 
-/// Server-side cache of link-preview metadata. Keyed by the original URL.
+/// Permanent variable shared by every visitor of one bot.
+model BotVariable {
+  id        String   @id @default(cuid())
+  botId     String
+  name      String
+  /// Immutable placeholder key used as {key}; generated from the name.
+  key       String
+  value     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, key])
+  @@index([botId])
+}
+
+/// Server-side cache of link-preview metadata used by Link nodes.
 model LinkPreview {
   url         String    @id
   title       String?

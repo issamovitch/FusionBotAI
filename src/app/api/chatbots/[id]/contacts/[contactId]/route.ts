@@ -18,7 +18,7 @@ async function findContact(botId: string, contactId: string) {
   });
 }
 
-/** Used by the contact page to refresh profile data pushed by a workflow. */
+/** Used by the contact page to refresh profile data live. */
 export async function GET(_request: Request, { params }: Params) {
   const auth = await apiUser("admin", "agency");
   if (auth.error) return auth.error;
@@ -56,7 +56,7 @@ export async function PATCH(request: Request, { params }: Params) {
   if (!parsed.success) return jsonError(firstIssue(parsed.error), 400);
 
   // Only touch the fields actually present, so a partial update (e.g. just the
-  // avatar) never clears profile data written by a workflow.
+  // avatar) never clears profile data.
   const input = (body ?? {}) as Record<string, unknown>;
   const has = (key: string) =>
     Object.prototype.hasOwnProperty.call(input, key);
@@ -76,7 +76,6 @@ export async function PATCH(request: Request, { params }: Params) {
   if (has("avatarUrl") && parsed.data.avatarUrl) {
     data.avatarUrl = parsed.data.avatarUrl;
   }
-  if (has("customFields")) data.customFields = parsed.data.customFields;
 
   const contact = await db.contact.update({
     where: { id: existing.id },

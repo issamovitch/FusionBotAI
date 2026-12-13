@@ -5,25 +5,15 @@
  * The service is provider-agnostic so it can be unit tested with fakes.
  */
 
-import type {
-  IntentRouteDecision,
-  TopicChangeDecision,
-} from "@/lib/workflows/types";
 import {
   isFallbackWorthy,
   type AiChatReply,
   type AiChatRequest,
-  type AiIntentRequest,
   type AiProvider,
   type AiProviderName,
-  type AiTopicCheckRequest,
 } from "@/lib/ai/types";
 
-export type AiOperation =
-  | "chat"
-  | "routeIntent"
-  | "checkTopicChange"
-  | "embeddings";
+export type AiOperation = "chat" | "embeddings";
 
 export type AiProviderFailure = {
   provider: AiProviderName;
@@ -34,8 +24,6 @@ export type AiProviderFailure = {
 export type AiService = {
   readonly providers: readonly AiProvider[];
   chat(request: AiChatRequest): Promise<AiChatReply>;
-  routeIntent(request: AiIntentRequest): Promise<IntentRouteDecision | null>;
-  checkTopicChange(request: AiTopicCheckRequest): Promise<TopicChangeDecision>;
   embeddings(texts: string[]): Promise<number[][]>;
 };
 
@@ -114,23 +102,6 @@ export function createAiService({
         entry.chat(request),
       );
       return { ...value, provider: provider.name, model: provider.model };
-    },
-
-    async routeIntent(request) {
-      const { value, provider } = await run("routeIntent", (entry) =>
-        entry.routeIntent(request),
-      );
-      if (!value) return value;
-      // The routing call answers or picks a workflow; the dashboard shows
-      // which model did it and how many tokens it used.
-      return { ...value, provider: provider.name, model: provider.model };
-    },
-
-    async checkTopicChange(request) {
-      const { value } = await run("checkTopicChange", (entry) =>
-        entry.checkTopicChange(request),
-      );
-      return value;
     },
 
     embeddings(texts) {

@@ -5,8 +5,8 @@
  * rolling month. The month is anchored to the bot's creation day, so a bot
  * created on the 14th resets on the 14th of every month.
  *
- * Only AI-generated assistant replies count: workflow messages, keyword
- * routes and visitor messages never touch this quota.
+ * Only AI-generated assistant replies count: visitor messages and fallback
+ * answers never touch this quota.
  *
  * Keep this file free of Prisma/Next.js so the rules can be unit tested.
  */

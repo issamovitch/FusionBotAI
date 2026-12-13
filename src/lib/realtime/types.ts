@@ -6,8 +6,6 @@
  * shapes, so a new integration only has to call the `realtime/events` helpers.
  */
 
-import type { WorkflowBlock } from "@/lib/blocks/schema";
-
 export type RealtimeRole = "user" | "assistant" | "admin";
 
 export type RealtimeMessage = {
@@ -20,8 +18,6 @@ export type RealtimeMessage = {
   tokensOut: number;
   /** Provider model id that answered; shown in the contact page. */
   model?: string | null;
-  /** Rich message blocks (workflow replies). Missing on plain text messages. */
-  blocks?: WorkflowBlock[];
   /** Echoed only for the sender, so the widget can replace its optimistic bubble. */
   clientId?: string;
 };

@@ -2,8 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { RichMessage } from "@/components/blocks/rich-message";
-import type { WorkflowBlock } from "@/lib/blocks/schema";
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 
@@ -20,8 +18,6 @@ type Message = {
   id?: string;
   text: string;
   from: "bot" | "user";
-  blocks?: WorkflowBlock[];
-  live?: boolean;
 };
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
@@ -116,7 +112,6 @@ export function ChatPage({
                   id: string;
                   role: string;
                   content: string;
-                  blocks?: WorkflowBlock[];
                 }[];
               }
             | null,
@@ -134,8 +129,6 @@ export function ChatPage({
               id: message.id,
               text: message.content,
               from: message.role === "user" ? "user" : "bot",
-              blocks: message.blocks,
-              live: false,
             }));
           });
         },
@@ -162,17 +155,14 @@ export function ChatPage({
         id: message.id,
         text: message.content,
         from: message.role === "user" ? "user" : "bot",
-        blocks: message.blocks,
-        live: true,
       };
 
       if (index === -1) return [...current, next];
 
-      // Same id means an update (e.g. a duplicate echo or a link preview
-      // fetched after sending), not a new bubble: replace in place and keep
-      // the current animation state so typing delays are not replayed.
+      // Same id means an update (e.g. a duplicate echo), not a new bubble:
+      // replace it in place.
       const copy = current.slice();
-      copy[index] = { ...next, live: current[index].live };
+      copy[index] = next;
       return copy;
     });
   }
@@ -261,43 +251,6 @@ export function ChatPage({
     void sendText(draft);
   }
 
-  async function runWorkflow(workflowId: string) {
-    if (!visitor || sending) return;
-    setSending(true);
-
-    try {
-      const response = await fetch("/api/chat/workflow", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          botId: publicId,
-          visitorId: visitor,
-          workflowId,
-          channel: "web",
-        }),
-      });
-      const data = (await response.json().catch(() => ({}))) as {
-        error?: string;
-        contactId?: string;
-        messages?: RealtimeMessage[];
-      };
-
-      if (data.contactId) setContactId(data.contactId);
-      for (const message of data.messages ?? []) applyIncoming(message);
-
-      if (!response.ok) {
-        addMessage(
-          data.error || "Could not start that workflow.",
-          "bot",
-        );
-      }
-    } catch {
-      addMessage("I can't reach the server right now. Please try again.", "bot");
-    } finally {
-      setSending(false);
-    }
-  }
-
   const avatar = (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -364,18 +317,7 @@ export function ChatPage({
               message.from === "user" ? { backgroundColor: accent } : undefined
             }
           >
-            {message.from === "bot" ? (
-              <RichMessage
-                blocks={message.blocks}
-                text={message.text}
-                accent={accent}
-                live={message.live}
-                onSendReply={(text) => void sendText(text)}
-                onRunWorkflow={(workflowId) => void runWorkflow(workflowId)}
-              />
-            ) : (
-              message.text
-            )}
+            <div className="whitespace-pre-wrap">{message.text}</div>
           </div>
         ))}
 

@@ -57,8 +57,8 @@ App: <http://localhost:3000>
 ### AI providers
 
 Every LLM call in the app goes through one interface
-(`src/lib/ai/types.ts`): normal knowledge-base answers, intent routing with
-workflow tools, the escape/cancel check and embeddings.
+(`src/lib/ai/types.ts`): normal chat answers, a cheap key-validation call and
+embeddings.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -88,13 +88,12 @@ to another provider.
 **Free replies:** every free bot gets `AI_FREE_REPLIES_MONTHLY_CAP` AI-generated
 replies per rolling month (default 300). The month is anchored to the bot's
 creation day, so a bot created on the 14th resets on the 14th. Only
-AI-generated answers count: workflow messages, keyword routes and visitor
-messages never touch the quota, and free replies are capped at
-`FREE_REPLY_MAX_OUTPUT_TOKENS` output tokens each. At 80% and at 100% the owner
-gets a dashboard alert and an email. At the cap, workflows and keyword replies
-keep working; the AI path returns the bot's fallback message, and the dashboard
-shows “Free limit reached. Add your own API key for unlimited replies.” The
-dashboard reports usage as `112 / 300 free AI replies this month · resets 14 Jan`.
+AI-generated answers count: visitor messages never touch the quota, and free
+replies are capped at `FREE_REPLY_MAX_OUTPUT_TOKENS` output tokens each. At 80%
+and at 100% the owner gets a dashboard alert and an email. At the cap the AI path
+returns the bot's fallback message, and the dashboard shows “Free limit reached.
+Add your own API key for unlimited replies.” The dashboard reports usage as
+`112 / 300 free AI replies this month · resets 14 Jan`.
 
 **Own-key options:** the key is required, checked with a cheap test call before
 saving, encrypted with `ENCRYPTION_KEY` (AES-256-GCM), and only a `••••1234`
@@ -105,14 +104,7 @@ there is **no** fallback to a platform key: the failure is recorded in the
 dashboard and emailed to the owner, and visitors get the bot's fallback message.
 
 **Switching a bot's access:** open its Configurations tab, choose the option and
-save. No rebuild or migration is needed; the workflow engine only sees
-provider-neutral decisions.
-
-**Identical behaviour:** all providers receive the same routing instructions,
-workflow tool schemas and escape-check JSON schema from
-`src/lib/ai/routing.ts`, and their output is parsed by the same zod validators.
-Routing decisions, extracted fields and `tokensIn` / `tokensOut` stored on
-messages are therefore the same.
+save. No rebuild or migration is needed.
 
 **Embeddings are fixed:** the knowledge base always uses `EMBED_MODEL` through
 `LLM_BASE_URL` / `LLM_API_KEY`, independently of `AI_PROVIDER`. Switching chat
@@ -127,90 +119,8 @@ Z.ai key, with daily limits and variable latency. Prices checked on 2026-12-12 a
 <https://ai.google.dev/gemini-api/docs/pricing>. Change the offering in
 `src/lib/ai/models.ts` (and run the bot-resolution tests).
 
-The provider-agnostic routing paths are covered by `npm test` with mocked
-clients (chat, intent tool calls, extracted fields, escape JSON, fallback
-chain, per-bot key usage and key validation).
-
-### Workflow builder
-
-The **Flows** page (`/dashboard/chatbots/[id]/flows`) lists every workflow with
-its trigger in one short label (`Keyword · demo`, `AI intent · “…”`,
-`Conversation start`), active state, step count and last edit time, plus
-duplicate and delete actions. A **Trigger conflict** badge appears when two
-active flows would compete: the same keyword, two conversation-start flows, or
-very similar AI intent descriptions.
-
-Opening one shows a React Flow canvas (`@xyflow/react`):
-
-- add steps from the palette (drag or click): message, ask, condition, go-to,
-  end; connect handles, move nodes, zoom, minimap and **Auto layout**;
-- every flow starts from a virtual **Start** node. Clicking it edits the
-  trigger: type (conversation start / AI intent / keyword), the intent
-  description, keywords and matching mode, and the required fields collected
-  before the first step;
-- the right panel edits the selected step. Messages support every Phase 2 block
-  with drag reordering and a live preview through the shared renderer; Ask
-  supports text/name/email/phone/number/custom-regex, error and retry prompts
-  and saving to a variable, contact field or custom attribute; Condition
-  branches are variable + operator + value with an `else` port; Go-to picks a
-  workflow of the same bot.
-
-There are no drafts or versions: one **Save** button stores the flow and it is
-live immediately. Save validates the graph first — unreachable steps, dead ends,
-missing config, invalid regex, go-to loops and trigger conflicts — and blocks
-with the errors shown on the nodes when something is wrong. The header shows
-"Saved" briefly after a successful save and warns about unsaved changes when you
-leave the builder, switch tabs or close the page.
-
-Visitors already inside a flow continue with the updated steps; if the step they
-are on was deleted, the run ends safely (cancelled, reason `step_removed`) and
-their next message is handled normally.
-
-The workflow name and the active toggle live in the builder's **Settings**
-panel (click the canvas). Custom attributes are managed in the **Variables**
-tab; a delete warns with the workflows that use the attribute and removes the
-stored values from every contact of the bot.
-
-Every API route is scoped with `findOwnedBot`, so only the bot's agency (or an
-admin) can read or edit a workflow. Canvas positions are stored on
-`WorkflowStep.x/y`; migration `20261213120000_workflow_single_save` collapses
-drafts/snapshots into one saved copy per flow and keeps the latest edited graph.
-
-### Test chat and run logs
-
-A **Test chat** is available from the chatbot header (floating panel) and inside
-the builder's canvas (overlay), for the bot owner and admins only. It runs the
-real engine and the bot's AI settings against the **saved flow**, exactly like a
-visitor; save your changes before testing them. **Reset** starts a fresh
-conversation.
-
-Test conversations use one reusable contact per bot (`channel = "test"`,
-`visitorId = "dashboard-test"`). They are marked as test: no free-reply metering,
-no alerts or emails, no realtime broadcasts, and they never appear in Contacts,
-contact counts or stats. The public `/api/chat` and `/api/chat/workflow` routes
-reject the reserved `test` channel.
-
-Every bot reply has a small **Why** disclosure: whether a workflow ran, which
-one, the trigger (keyword, conversation start, AI intent, button,
-cancel/re-route), the matched keyword or the AI's reason, extracted and missing
-fields, each step's input/output, the model and the routing tokens. Replies are
-rendered with the same rich-block renderer as the widget, so buttons and cards
-are clickable in the test panel. While a test runs inside the builder, the
-current step and the path taken are highlighted on the canvas (emerald nodes and
-edges, **Running** badge on the waiting step).
-
-The Flows tab has a **Workflows / Run logs** switch. Run logs list each run with
-contact, workflow, status, start time and duration, filtered by
-workflow, status and date range. Clicking a run opens a timeline with the routing
-decision, each step's input/output/variables and errors, and a link to the
-conversation on the contact page. The contact page lists that contact's workflow
-runs with links back to the timelines (`?runs=1&run=<id>`). Test runs are
-excluded from run logs.
-
-Logs are kept for `WORKFLOW_RUN_LOG_RETENTION_DAYS` (default 30, clamped 1–365).
-A single fire-and-forget cleanup runs at most once per day from the chat, test
-chat and run-log routes: it deletes older runs (cascading their step logs) and
-older test-chat messages.
+The provider paths are covered by `npm test` with mocked clients (chat text and
+tokens, fallback chain, per-bot key usage and key validation).
 
 ### pgvector on Windows (PostgreSQL 18, no Docker)
 
@@ -572,6 +482,12 @@ migration so Prisma does not report drift.
 
 The old `Job` table and `JobStatus` enum were removed in
 `20261128235500_drop_job_queue`; crawls no longer go through a queue.
+
+The flows system (workflows, steps, runs, run logs, custom contact attributes
+and the link-preview cache) was removed in
+`20261213150000_remove_flows_system`. Chat is plain text again: `Message.content`
+is what visitors see, and the structured `Message.parts` / `Contact.customFields`
+columns no longer exist.
 
 ---
 

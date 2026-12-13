@@ -62,7 +62,7 @@ export async function currentFreeUsage(
 /**
  * Counts one AI-generated reply for a free bot and emails the owner exactly
  * once at 80% and once at the cap. Call this only after an AI answer was
- * stored; workflow, keyword and fallback messages never reach it.
+ * stored; fallback messages never reach it.
  */
 export async function recordBotFreeReply({
   botId,

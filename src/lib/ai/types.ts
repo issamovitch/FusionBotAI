@@ -2,19 +2,10 @@
  * AI provider contracts.
  *
  * Every LLM call in the app goes through this interface: normal chat replies,
- * intent routing with workflow tools, the escape/cancel check and embeddings.
- * Providers must produce identical decisions for the same inputs; the prompts
- * and parsers live in `./routing` so that stays true.
+ * a cheap key-validation call and embeddings.
  *
  * Nothing here imports a provider SDK, React or Next.js.
  */
-
-import type {
-  IntentRouteDecision,
-  TopicChangeDecision,
-  WorkflowHistoryEntry,
-  WorkflowSnapshot,
-} from "@/lib/workflows/types";
 
 export type AiProviderName = "gemini" | "openai" | "zai";
 
@@ -23,8 +14,6 @@ export type AiHistoryRole = "user" | "assistant" | "admin";
 export type AiHistoryMessage = {
   role: AiHistoryRole;
   content: string;
-  /** Raw parts saved with the message; only used by the provider that wrote them. */
-  parts?: unknown;
 };
 
 export type AiChatRequest = {
@@ -36,8 +25,6 @@ export type AiChatRequest = {
 
 export type AiChatReply = {
   text: string;
-  /** Opaque provider parts kept so multi-turn context survives. */
-  parts: unknown[];
   tokensIn: number;
   tokensOut: number;
   /** Filled by the AI service with the provider that actually answered. */
@@ -45,28 +32,11 @@ export type AiChatReply = {
   model?: string;
 };
 
-export type AiIntentRequest = {
-  systemInstruction: string;
-  history: WorkflowHistoryEntry[];
-  /** The visitor's current message (used when `history` is empty). */
-  message: string;
-  workflows: WorkflowSnapshot[];
-};
-
-export type AiTopicCheckRequest = {
-  workflowName: string;
-  question: string;
-  message: string;
-  history: WorkflowHistoryEntry[];
-};
-
 export interface AiProvider {
   readonly name: AiProviderName;
-  /** Model id used for chat and routing. */
+  /** Model id used for chat. */
   readonly model: string;
   chat(request: AiChatRequest): Promise<AiChatReply>;
-  routeIntent(request: AiIntentRequest): Promise<IntentRouteDecision | null>;
-  checkTopicChange(request: AiTopicCheckRequest): Promise<TopicChangeDecision>;
   /**
    * Cheap request used when an agency saves its own key. Throws when the key
    * (or the selected model) is rejected.

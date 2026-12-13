@@ -34,13 +34,7 @@ function fakeProvider(name: AiProviderName, options: ProviderOptions): AiProvide
     name,
     model: options.model,
     async chat() {
-      return { text: "ok", parts: [], tokensIn: 1, tokensOut: 1 };
-    },
-    async routeIntent() {
-      return null;
-    },
-    async checkTopicChange() {
-      return { cancel: false };
+      return { text: "ok", tokensIn: 1, tokensOut: 1 };
     },
     async checkCredentials() {},
     async embeddings(texts) {
@@ -297,7 +291,7 @@ test("failure descriptions are clear and never contain the key", () => {
   assert.match(
     describeAiFailure({
       provider: "gemini",
-      operation: "routeIntent",
+      operation: "chat",
       error: Object.assign(new Error("quota"), { status: 429 }),
     }),
     /quota/,

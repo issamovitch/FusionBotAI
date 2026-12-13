@@ -4,16 +4,10 @@ import { aiSettings, providerChain, type AiSettings } from "@/lib/ai/config";
 import { createProvider } from "@/lib/ai/factory";
 import { createAiService, type AiService } from "@/lib/ai/service";
 import type {
-  AiChatRequest,
   AiChatReply,
-  AiIntentRequest,
+  AiChatRequest,
   AiProviderName,
-  AiTopicCheckRequest,
 } from "@/lib/ai/types";
-import type {
-  IntentRouteDecision,
-  TopicChangeDecision,
-} from "@/lib/workflows/types";
 
 let service: AiService | null = null;
 
@@ -42,20 +36,6 @@ export function getAiService(): AiService {
 /** Normal knowledge-base answer. */
 export function generateChatReply(request: AiChatRequest): Promise<AiChatReply> {
   return getAiService().chat(request);
-}
-
-/** Intent routing with workflow tools. */
-export function routeIntent(
-  request: AiIntentRequest,
-): Promise<IntentRouteDecision | null> {
-  return getAiService().routeIntent(request);
-}
-
-/** Escape/cancel check while a run waits for an answer. */
-export function checkTopicChange(
-  request: AiTopicCheckRequest,
-): Promise<TopicChangeDecision> {
-  return getAiService().checkTopicChange(request);
 }
 
 /**

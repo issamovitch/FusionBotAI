@@ -21,16 +21,9 @@ function provider(
     async chat() {
       return {
         text: `reply from ${name}`,
-        parts: [],
         tokensIn: 3,
         tokensOut: 2,
       };
-    },
-    async routeIntent() {
-      return null;
-    },
-    async checkTopicChange() {
-      return { cancel: false };
     },
     async checkCredentials() {},
     async embeddings(texts: string[]) {
@@ -56,7 +49,6 @@ test("falls back to the second provider on quota errors", async () => {
           secondaryCalls.push("openai");
           return {
             text: "reply from openai",
-            parts: [],
             tokensIn: 5,
             tokensOut: 4,
           };
@@ -73,7 +65,6 @@ test("falls back to the second provider on quota errors", async () => {
 
   assert.deepEqual(reply, {
     text: "reply from openai",
-    parts: [],
     tokensIn: 5,
     tokensOut: 4,
     provider: "openai",
@@ -94,34 +85,27 @@ test("falls back on timeouts and network failures", async () => {
     const service = createAiService({
       providers: [
         provider("gemini", {
-          async routeIntent() {
+          async chat() {
             throw error;
           },
         }),
         provider("openai", {
-          async routeIntent() {
+          async chat() {
             secondaryCalled = true;
-            return { kind: "answer", text: "from openai" };
+            return { text: "from openai", tokensIn: 1, tokensOut: 1 };
           },
         }),
       ],
       onProviderError: () => undefined,
     });
 
-    const decision = await service.routeIntent({
+    const reply = await service.chat({
       systemInstruction: "",
       history: [],
-      message: "hi",
-      workflows: [],
     });
 
     assert.equal(secondaryCalled, true);
-    assert.deepEqual(decision, {
-      kind: "answer",
-      text: "from openai",
-      provider: "openai",
-      model: "model-openai",
-    });
+    assert.equal(reply.text, "from openai");
   }
 });
 
@@ -138,7 +122,7 @@ test("does not fall back on validation or programming errors", async () => {
       provider("openai", {
         async chat() {
           secondaryCalled = true;
-          return { text: "should not happen", parts: [], tokensIn: 0, tokensOut: 0 };
+          return { text: "should not happen", tokensIn: 0, tokensOut: 0 };
         },
       }),
     ],
@@ -158,12 +142,12 @@ test("surfaces the primary error when both providers fail", async () => {
   const service = createAiService({
     providers: [
       provider("gemini", {
-        async checkTopicChange() {
+        async chat() {
           throw httpError(429, "gemini quota");
         },
       }),
       provider("openai", {
-        async checkTopicChange() {
+        async chat() {
           throw httpError(500, "openai down");
         },
       }),
@@ -172,12 +156,7 @@ test("surfaces the primary error when both providers fail", async () => {
   });
 
   await assert.rejects(
-    service.checkTopicChange({
-      workflowName: "Order status",
-      question: "Order number?",
-      message: "x",
-      history: [],
-    }),
+    service.chat({ systemInstruction: "", history: [] }),
     /gemini quota/,
   );
 
@@ -187,39 +166,8 @@ test("surfaces the primary error when both providers fail", async () => {
   );
   assert.deepEqual(
     failures.map((failure) => failure.operation),
-    ["checkTopicChange", "checkTopicChange"],
+    ["chat", "chat"],
   );
-});
-
-test("a null routing decision is a valid result and is not retried", async () => {
-  let secondaryCalled = false;
-
-  const service = createAiService({
-    providers: [
-      provider("gemini", {
-        async routeIntent() {
-          return null;
-        },
-      }),
-      provider("openai", {
-        async routeIntent() {
-          secondaryCalled = true;
-          return { kind: "answer", text: "nope" };
-        },
-      }),
-    ],
-    onProviderError: () => undefined,
-  });
-
-  const decision = await service.routeIntent({
-    systemInstruction: "",
-    history: [],
-    message: "hi",
-    workflows: [],
-  });
-
-  assert.equal(decision, null);
-  assert.equal(secondaryCalled, false);
 });
 
 test("embeddings stay on the fixed embedding path and never switch", async () => {

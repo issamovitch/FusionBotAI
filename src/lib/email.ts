@@ -122,7 +122,7 @@ export function sendFreeUsageEmail(
     ? "Free AI replies used up"
     : "80% of free AI replies used";
   const body = reached
-    ? `This chatbot used ${used} of ${cap} free AI replies. AI answers now use the fallback message until the quota resets on ${resetsLabel}, or you add your own API key for unlimited replies. Workflows and keyword replies keep working.`
+    ? `This chatbot used ${used} of ${cap} free AI replies. AI answers now use the fallback message until the quota resets on ${resetsLabel}, or you add your own API key for unlimited replies.`
     : `This chatbot used ${used} of ${cap} free AI replies. At ${cap} AI answers switch to the fallback message until the quota resets on ${resetsLabel}. Add your own API key any time for unlimited replies.`;
   const text = [
     title,
@@ -131,7 +131,7 @@ export function sendFreeUsageEmail(
     `Used: ${used} / ${cap} free AI replies`,
     `Resets: ${resetsLabel}`,
     reached
-      ? "AI answers now use the fallback message. Workflows and keyword replies keep working."
+      ? "AI answers now use the fallback message."
       : `At ${cap}, AI answers switch to the fallback message.`,
     "",
     `Open the chatbot: ${dashboardUrl(botId)}`,

@@ -54,12 +54,6 @@ export async function GET(request: Request) {
       { status: 400, headers: CORS_HEADERS },
     );
   }
-  if (channel === "test") {
-    return NextResponse.json(
-      { error: "Invalid channel." },
-      { status: 400, headers: CORS_HEADERS },
-    );
-  }
 
   sweepRateLimits();
   const limit = rateLimit(

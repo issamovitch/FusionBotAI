@@ -73,8 +73,6 @@ function brokenProvider(
     name,
     model,
     chat: broken,
-    routeIntent: broken,
-    checkTopicChange: broken,
     checkCredentials: broken,
     embeddings: broken,
   };
