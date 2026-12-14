@@ -10,8 +10,9 @@
  * - flow variables (kept in memory for one run);
  * - system variables (computed, never stored).
  *
- * Precedence when keys collide: flow > bot > custom attribute > contact >
- * system. The catalog keeps the groups separate for the picker.
+ * Variable names are unique per bot across all groups (enforced when a
+ * variable is created or renamed), so resolving them never has to pick a
+ * winner between two definitions.
  */
 
 export const VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -73,12 +74,65 @@ export const SYSTEM_VARIABLES = [
 
 export type SystemVariableKey = (typeof SYSTEM_VARIABLES)[number]["key"];
 
+/** Keys that always exist and can never be created as attributes/variables. */
+export const RESERVED_VARIABLE_KEYS: readonly string[] = [
+  ...CONTACT_FIELDS.map((field) => field.key),
+  ...SYSTEM_VARIABLES.map((variable) => variable.key),
+];
+
+export function isReservedVariableKey(key: string): boolean {
+  return RESERVED_VARIABLE_KEYS.includes(key);
+}
+
+/** Case/whitespace-insensitive form used for duplicate display names. */
+export function normalizeVariableName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Builds the `{key}` placeholder from a display name. The key is generated
+ * once when the variable is created and never changes afterwards.
+ */
+export function variableKeyFromName(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+
+  if (!slug) return "variable";
+  return /^[0-9]/.test(slug) ? `v_${slug}` : slug;
+}
+
+/** Human label of a contact/system key, used in error messages. */
+export function reservedVariableLabel(key: string): {
+  label: string;
+  kind: string;
+} | null {
+  const contact = CONTACT_FIELDS.find((field) => field.key === key);
+  if (contact) return { label: contact.label, kind: "contact field" };
+
+  const system = SYSTEM_VARIABLES.find((variable) => variable.key === key);
+  if (system) return { label: system.label, kind: "system variable" };
+
+  return null;
+}
+
 export type VariableGroup =
   | "contact_field"
   | "custom_attribute"
   | "bot_variable"
   | "flow_variable"
   | "system";
+
+export const VARIABLE_GROUP_LABELS: Record<VariableGroup, string> = {
+  contact_field: "Contact fields",
+  custom_attribute: "Custom attributes",
+  bot_variable: "Bot variables",
+  flow_variable: "Flow variables",
+  system: "System variables",
+};
 
 export type VariableOption = {
   key: string;

@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { ContactsTable } from "@/components/chatbots/contacts-table";
 import { ShareDialog } from "@/components/chatbots/share-dialog";
+import { VariablesPanel } from "@/components/flows/variables-panel";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { FlagSelect } from "@/components/ui/flag-select";
 import {
@@ -68,6 +69,7 @@ const ARABIC_DIALECTS = [
 const TABS = [
   "Configurations",
   "Contacts",
+  "Variables",
   "Files",
   "Connections",
   "Style",
@@ -169,7 +171,7 @@ export function ChatbotView({
   const router = useRouter();
   const pathname = usePathname();
   // The top bar only reacts to <a> clicks by itself, so every tab that routes
-  // (Contacts) starts it manually.
+  // (Contacts, Variables) starts it manually.
   const topLoader = useTopLoader();
   const [bot, setBot] = useState(chatbot);
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>(
@@ -211,9 +213,11 @@ export function ChatbotView({
     const target =
       tab === "Contacts"
         ? `/dashboard/chatbots/${bot.id}/contacts`
-        : tab === "Configurations"
-          ? `/dashboard/chatbots/${bot.id}`
-          : null;
+        : tab === "Variables"
+          ? `/dashboard/chatbots/${bot.id}/variables`
+          : tab === "Configurations"
+            ? `/dashboard/chatbots/${bot.id}`
+            : null;
 
     if (!target) {
       setActiveTab(tab);
@@ -237,6 +241,8 @@ export function ChatbotView({
         chatbotId={bot.id}
         initialContacts={contacts}
       />
+    ) : activeTab === "Variables" ? (
+      <VariablesPanel botId={bot.id} />
     ) : (
       <EmptyPanel title={activeTab} />
     );
