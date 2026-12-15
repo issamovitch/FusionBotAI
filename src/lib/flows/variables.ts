@@ -84,6 +84,28 @@ export function isReservedVariableKey(key: string): boolean {
   return RESERVED_VARIABLE_KEYS.includes(key);
 }
 
+export type VariableDefinition = {
+  key: string;
+  name: string;
+  kind: string;
+};
+
+/** Contact fields and system variables as uniqueness definitions. */
+export function reservedVariableDefinitions(): VariableDefinition[] {
+  return [
+    ...CONTACT_FIELDS.map((field) => ({
+      key: field.key,
+      name: field.label,
+      kind: "contact field",
+    })),
+    ...SYSTEM_VARIABLES.map((variable) => ({
+      key: variable.key,
+      name: variable.label,
+      kind: "system variable",
+    })),
+  ];
+}
+
 /** Case/whitespace-insensitive form used for duplicate display names. */
 export function normalizeVariableName(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLowerCase();

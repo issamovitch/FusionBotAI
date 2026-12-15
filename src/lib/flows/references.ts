@@ -71,9 +71,15 @@ type FlowJsonRow = {
   }>;
 };
 
-async function loadFlowJson(botId: string): Promise<FlowJsonRow[]> {
+async function loadFlowJson(
+  botId: string,
+  excludeFlowId?: string,
+): Promise<FlowJsonRow[]> {
   return db.flow.findMany({
-    where: { botId },
+    where: {
+      botId,
+      ...(excludeFlowId ? { id: { not: excludeFlowId } } : {}),
+    },
     select: {
       name: true,
       triggerParameters: true,
@@ -86,8 +92,11 @@ async function loadFlowJson(botId: string): Promise<FlowJsonRow[]> {
  * Every variable name declared by a flow: AI trigger parameters and any node
  * config property named `variable` (targets and branch sources).
  */
-export async function listFlowVariableKeys(botId: string): Promise<string[]> {
-  const flows = await loadFlowJson(botId);
+export async function listFlowVariableKeys(
+  botId: string,
+  excludeFlowId?: string,
+): Promise<string[]> {
+  const flows = await loadFlowJson(botId, excludeFlowId);
   const keys = new Set<string>();
 
   for (const flow of flows) {
@@ -120,6 +129,58 @@ export async function flowsUsingVariable(
           used = true;
           break;
         }
+      }
+    }
+    if (used) names.add(flow.name);
+  }
+
+  return [...names];
+}
+
+function referencesFlow(value: unknown, flowId: string): boolean {
+  let found = false;
+
+  function check(entry: unknown): void {
+    if (found) return;
+    if (Array.isArray(entry)) {
+      for (const item of entry) check(item);
+      return;
+    }
+    if (!entry || typeof entry !== "object") return;
+
+    for (const [key, item] of Object.entries(entry as Record<string, unknown>)) {
+      if (key === "flowId" && item === flowId) {
+        found = true;
+        return;
+      }
+      check(item);
+    }
+  }
+
+  check(value);
+  return found;
+}
+
+/**
+ * Flows whose buttons or nodes still point at `flowId` (Run flow, button
+ * actions). Used by the delete warning.
+ */
+export async function flowsDependingOn(
+  botId: string,
+  flowId: string,
+): Promise<string[]> {
+  const flows = await loadFlowJson(botId, flowId);
+  const names = new Set<string>();
+
+  for (const flow of flows) {
+    let used = false;
+    for (const step of flow.steps) {
+      if (
+        referencesFlow(step.config, flowId) ||
+        referencesFlow(step.branches, flowId)
+      ) {
+        used = true;
+        break;
       }
     }
     if (used) names.add(flow.name);

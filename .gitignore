@@ -37,6 +37,10 @@ yarn-error.log*
 # vercel
 .vercel
 
+# flow uploads (kept on disk, not in git)
+/public/uploads/*
+!/public/uploads/.gitkeep
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

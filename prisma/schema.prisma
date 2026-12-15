@@ -334,14 +334,35 @@ model Flow {
   triggerDescription String           @default("")
   /// AI trigger parameters: [{ key, name, description, type, variable }].
   triggerParameters  Json             @default("[]")
+  /// Step the Start node points to (the first node of the run).
+  entryKey           String?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
-  bot   Bot        @relation(fields: [botId], references: [id], onDelete: Cascade)
+  bot   Bot         @relation(fields: [botId], references: [id], onDelete: Cascade)
   steps FlowStep[]
+  draft FlowDraft?
 
   @@index([botId])
   @@index([botId, triggerType])
+}
+
+/// The single unpublished working copy of a flow. Its absence means the draft
+/// equals the live Flow/FlowStep rows. Active stays on the live Flow row only.
+model FlowDraft {
+  flowId             String          @id
+  name               String
+  triggerType        FlowTriggerType @default(none)
+  triggerName        String          @default("")
+  triggerDescription String          @default("")
+  triggerParameters  Json            @default("[]")
+  entryKey           String?
+  /// Full step snapshots: [{ key, type, position, x, y, config, nextKey, branches }].
+  steps              Json            @default("[]")
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  flow Flow @relation(fields: [flowId], references: [id], onDelete: Cascade)
 }
 
 model FlowStep {

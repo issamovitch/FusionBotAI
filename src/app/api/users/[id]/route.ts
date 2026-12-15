@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { apiUser, jsonError } from "@/lib/auth-guard";
 import { db } from "@/lib/db";
+import { deleteBotUploads } from "@/lib/flows/uploads";
 import { hashPassword } from "@/lib/password";
 import { ADMIN_USER_SELECT, toAdminUserRow } from "@/lib/users";
 import { firstIssue, updateUserSchema } from "@/lib/validation";
@@ -129,7 +130,14 @@ export async function DELETE(_request: Request, { params }: Params) {
     return jsonError("You cannot delete your own account.", 400);
   }
 
+  const bots = await db.bot.findMany({
+    where: { agencyId: target.id },
+    select: { id: true },
+  });
+
   await db.user.delete({ where: { id: target.id } });
+
+  await Promise.allSettled(bots.map((bot) => deleteBotUploads(bot.id)));
 
   return NextResponse.json({ ok: true, deleted: target.email });
 }

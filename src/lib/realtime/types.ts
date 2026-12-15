@@ -6,6 +6,8 @@
  * shapes, so a new integration only has to call the `realtime/events` helpers.
  */
 
+import type { MessagePayload } from "@/lib/flows/message-payload";
+
 export type RealtimeRole = "user" | "assistant" | "admin";
 
 export type RealtimeMessage = {
@@ -18,6 +20,10 @@ export type RealtimeMessage = {
   tokensOut: number;
   /** Provider model id that answered; shown in the contact page. */
   model?: string | null;
+  /** Rendered flow payload (text/buttons/quick replies). */
+  payload?: MessagePayload;
+  /** Reveal after this many ms with a typing indicator (new turns only). */
+  delayBeforeMs?: number;
   /** Echoed only for the sender, so the widget can replace its optimistic bubble. */
   clientId?: string;
 };

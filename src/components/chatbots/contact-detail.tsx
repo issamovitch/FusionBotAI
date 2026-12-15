@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { ShareDialog } from "@/components/chatbots/share-dialog";
+import { FlowMessage } from "@/components/flows/flow-message";
 import { aiModelLabel } from "@/lib/ai/models";
+import type { MessagePayload } from "@/lib/flows/message-payload";
 import {
   IconArrowLeft,
   IconBolt,
@@ -19,6 +21,7 @@ import {
   IconShare,
   IconUpload,
   IconUser,
+  IconX,
 } from "@/components/ui/icons";
 import { languageName, contactDisplayName, type ContactRow } from "@/lib/contacts";
 import { useRealtime } from "@/lib/realtime/use-realtime";
@@ -43,6 +46,7 @@ type Message = {
   /** Provider model id that answered this bot message. */
   aiModel?: string | null;
   live?: boolean;
+  payload?: MessagePayload | null;
 };
 
 function formatDateTime(value: string): string {
@@ -86,6 +90,8 @@ export function ContactDetail({
   const [phone, setPhone] = useState(contact.phone ?? "");
   const [gender, setGender] = useState(contact.gender ?? "");
   const [notes, setNotes] = useState(contact.notes ?? "");
+  const [tags, setTags] = useState<string[]>(contact.tags ?? []);
+  const [tagDraft, setTagDraft] = useState("");
   const [avatar, setAvatar] = useState<string | null>(contact.avatarUrl);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -93,6 +99,8 @@ export function ContactDetail({
   const [thread, setThread] = useState<Message[]>(messages);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [handedOff, setHandedOff] = useState(Boolean(contact.handoffAt));
+  const [handingBack, setHandingBack] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -172,7 +180,9 @@ export function ContactDetail({
       setPhone(fresh.phone ?? "");
       setGender(fresh.gender ?? "");
       setNotes(fresh.notes ?? "");
+      setTags(fresh.tags ?? []);
       if (fresh.avatarUrl) setAvatar(fresh.avatarUrl);
+      setHandedOff(Boolean(fresh.handoffAt));
     } catch {
       // Live refresh is best-effort; the manual Refresh button still works.
     }
@@ -203,6 +213,7 @@ export function ContactDetail({
         tokensIn: incoming.tokensIn,
         tokensOut: incoming.tokensOut,
         aiModel: incoming.model ?? undefined,
+        payload: incoming.payload ?? null,
         live: true,
       });
     },
@@ -276,6 +287,23 @@ export function ContactDetail({
     reader.readAsDataURL(file);
   }
 
+  function addTag() {
+    const value = tagDraft.trim();
+    if (!value || tags.length >= 30) return;
+    if (
+      tags.some((tag) => tag.toLowerCase() === value.toLowerCase())
+    ) {
+      setTagDraft("");
+      return;
+    }
+    setTags([...tags, value.slice(0, 40)]);
+    setTagDraft("");
+  }
+
+  function removeTag(tag: string) {
+    setTags((current) => current.filter((entry) => entry !== tag));
+  }
+
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -289,6 +317,7 @@ export function ContactDetail({
         phone,
         gender,
         notes,
+        tags,
       });
       toastSuccess("Contact saved.");
       router.refresh();
@@ -298,6 +327,34 @@ export function ContactDetail({
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handBack() {
+    if (handingBack) return;
+    setHandingBack(true);
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/chatbots/${chatbot.id}/contacts/${contact.id}/handoff`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(data.error || "Could not hand the chat back.");
+      }
+      setHandedOff(false);
+      toastSuccess("Handed back to the bot.");
+    } catch (handBackError) {
+      setError(
+        handBackError instanceof Error
+          ? handBackError.message
+          : "Could not hand the chat back.",
+      );
+    } finally {
+      setHandingBack(false);
     }
   }
 
@@ -545,6 +602,59 @@ export function ContactDetail({
               />
             </div>
 
+            <div className="grid grid-cols-[104px_1fr] items-start gap-3">
+              <span className={`${labelCell} mt-2.5`}>Tags</span>
+              <div className="space-y-2">
+                {tags.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-700 ring-1 ring-zinc-200"
+                      >
+                        {tag}
+                        <button
+                          type="button"
+                          onClick={() => removeTag(tag)}
+                          aria-label={`Remove tag ${tag}`}
+                          className="rounded-full p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-700"
+                        >
+                          <IconX />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-400">No tags yet.</p>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={tagDraft}
+                    onChange={(event) => setTagDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addTag();
+                      }
+                    }}
+                    maxLength={40}
+                    placeholder="Add a tag"
+                    aria-label="Add a tag"
+                    className={`${inputClass} !py-2`}
+                  />
+                  <button
+                    type="button"
+                    onClick={addTag}
+                    disabled={!tagDraft.trim() || tags.length >= 30}
+                    className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {error && (
               <div
                 role="alert"
@@ -610,6 +720,22 @@ export function ContactDetail({
             </span>
           </header>
 
+          {handedOff ? (
+            <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-800">
+              <IconUser />
+              <span className="font-semibold">Handed off to a human.</span>
+              <span>The bot is paused for this contact.</span>
+              <button
+                type="button"
+                onClick={() => void handBack()}
+                disabled={handingBack}
+                className="ml-auto rounded-md border border-amber-300 bg-white px-2 py-1 text-[10px] font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+              >
+                {handingBack ? "Handing back…" : "Hand back to bot"}
+              </button>
+            </div>
+          ) : null}
+
           <div
             ref={listRef}
             className="flex-1 space-y-3 overflow-y-auto bg-zinc-50 px-4 py-4"
@@ -629,9 +755,17 @@ export function ContactDetail({
                   }`}
                   style={fromUser ? { backgroundColor: accent } : undefined}
                 >
-                  <p className="whitespace-pre-wrap break-words">
-                    {message.content}
-                  </p>
+                  {fromUser ? (
+                    <p className="whitespace-pre-wrap break-words">
+                      {message.content}
+                    </p>
+                  ) : (
+                    <FlowMessage
+                      text={message.content}
+                      payload={message.payload}
+                      accent={accent}
+                    />
+                  )}
                   <p
                     className={`mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] ${
                       fromUser

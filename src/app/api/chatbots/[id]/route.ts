@@ -14,6 +14,7 @@ import {
 import { apiUser, jsonError } from "@/lib/auth-guard";
 import { CHATBOT_SELECT, toChatbotRow } from "@/lib/chatbots";
 import { db } from "@/lib/db";
+import { deleteBotUploads } from "@/lib/flows/uploads";
 import { encryptSecret } from "@/lib/secrets";
 import {
   chatbotConfigSchema,
@@ -189,6 +190,16 @@ export async function DELETE(_request: Request, { params }: Params) {
   if (!existing) return jsonError("Chatbot not found", 404);
 
   await db.bot.delete({ where: { id: existing.id } });
+
+  try {
+    await deleteBotUploads(existing.id);
+  } catch (error) {
+    // The bot is already gone; an orphan folder must not fail the request.
+    console.error(
+      "[chatbots] Could not delete uploads:",
+      error instanceof Error ? error.message : "unknown error",
+    );
+  }
 
   return NextResponse.json({ ok: true, deleted: existing.name });
 }

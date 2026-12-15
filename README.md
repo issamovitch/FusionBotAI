@@ -413,6 +413,192 @@ again and capped at 5 redirects.
 
 ---
 
+## What Feature 5 includes — Flows
+
+The Flows system is the visual automation layer on every chatbot. It is reached
+from a bot's **Flows** and **Variables** tabs.
+
+### Variables
+
+- One bot-wide namespace across contact fields (`first_name`, `last_name`,
+  `name`, `email`, `phone`, `avatar`, `country`), system variables
+  (`bot_name`, `today`, `visitor_country`), custom attributes, bot variables
+  and flow variables.
+- Names are unique **case-insensitively**, including display names. Creating or
+  renaming a duplicate is blocked with the conflicting variable named.
+- There is no precedence order: a name belongs to exactly one variable.
+- `{name}` is not a database column. Reading joins first + last; writing splits
+  on the first whitespace run. Renaming a variable keeps its stable `key`.
+- Flow variables live only for one run. Contact fields, attributes and bot
+  variables persist and refresh the contact page live.
+- Every node that writes a variable (Set variable, AI outputs, API mappings,
+  Update contact, button saves) is checked on Publish for the same uniqueness.
+
+### Builder and triggers
+
+- React Flow canvas: drag nodes from the palette, connect outputs, auto-layout,
+  undo/redo, zoom/minimap and desktop-only editing.
+- Start node: no trigger, **Conversation start**, or **AI trigger** with a
+  natural name/description and typed parameters.
+- Only **one active Conversation-start flow per bot**; a second one is blocked
+  on Publish (or when switching an existing conversation-start flow on).
+  Inactive conversation-start flows may coexist.
+- AI triggers are exposed as function tools named by the stable flow id, so
+  renaming a trigger never breaks routing. The trigger cap is 30 by default.
+- Missing or invalid trigger parameters are never guessed: the visitor is asked
+  in their language, and the flow runs after the values are supplied.
+- **Draft system:** one live copy and one draft per flow, with no versions or
+  history. Every builder change autosaves to the draft after a short debounce
+  with a "Saving… / Draft saved" indicator; visitors only ever execute live.
+  Existing flows have live and draft identical.
+- **Publish** replaces Save. It runs the existing validation (flow name, trigger,
+  entry connection, unreachable nodes, loops, deleted targets, node settings,
+  variable conflicts, trigger cap) and copies the draft to live; errors show on
+  the nodes. **Unpublished changes** appears whenever the draft differs from
+  live, with a **Discard** button that resets the draft to live after a confirm.
+  The Flows list shows a red dot on flows with unpublished changes.
+- The flow name and trigger settings are part of the draft and only go live on
+  Publish. **Active** is not part of the draft: toggling it applies immediately.
+- **Test chat** runs the draft (or live when no draft exists) so changes can be
+  tested before Publish.
+- Node ends are optional: a node without an outgoing connection ends the flow.
+
+### Nodes
+
+| Category | Nodes |
+|---|---|
+| Content | Text, Image, GIF, Video, Audio, File, Link, Buttons, Quick replies, Card, Carousel, List, Embed, Typing delay |
+| Logic | Condition, AI, Set variable, API request, Run flow |
+| Actions | Update contact, Send email, Handoff to human, Stripe checkout |
+
+- Condition rules use equals/not equals/contains/starts/ends/greater/less/
+  empty/not empty, compare a literal or another variable, and each rule has its
+  own target plus an Otherwise target.
+- AI nodes support text output or typed fields (Text, Number, Yes/No, fixed
+  list via provider structured output), recent-conversation inclusion (last 20
+  messages, on by default), and **Success/Error** outputs. At the free cap or
+  on failure the Error output is followed.
+- API Request supports GET/POST/PUT/PATCH/DELETE, headers, JSON/text body,
+  timeout, raw response saving, dot-path mappings and Success/Error outputs.
+  Its **Test** button runs with sample variable values and shows a clickable
+  field tree; clicking a field maps it to a variable, with a + button to create
+  one. Mapped variables appear in later node pickers immediately.
+- Run flow runs the target to completion, then continues the current flow.
+  Up to **5 chained flow runs** are allowed per visitor message/click; the 6th is
+  blocked safely and logged.
+- Update contact sets contact fields/attributes and adds/removes tags.
+- Send email goes to the owner, the contact or a fixed address; test chat never
+  sends real mail.
+- Handoff sets `handoffAt`, optionally messages the visitor and notifies the
+  owner. The bot stops replying, but the widget stays usable: visitor messages
+  are still saved and appear live on the contact page. Contacts needing a human
+  show a **Needs human** badge in the contacts list and a live count on the
+  chatbot's Contacts tab, and the contact page shows an editable Tags field.
+  Only **Hand back to bot** on the contact page clears the handoff; admin
+  replies do not.
+- Stripe checkout uses the bot's own key, lists active EUR prices and sends a
+  pay button for a Checkout Session. Test chat never creates a real checkout.
+
+### Media, uploads and link previews
+
+- Media nodes accept an http(s) URL or an uploaded file.
+- Uploads go to `public/uploads/<botId>/` with generated names, a size cap and
+  a strict type allow list (HTML/SVG/JS are rejected; image magic bytes are
+  checked). `GET /uploads/<botId>/<file>` streams them with `nosniff`, because
+  files written after a production build are not in the public manifest.
+- Deleting a bot (or its agency account) removes its upload folder.
+- Link nodes fetch Open Graph metadata server-side through the SSRF guard and
+  cache it for 7 days in `LinkPreview`; the builder can refresh the cache.
+- Embeds run in a sandboxed iframe.
+
+### Test chat and execution
+
+- Chat pipeline for a typed message: active handoff check → Conversation start
+  (first message) → AI routing/trigger → normal answer/fallback.
+- AI routing tools are the stable flow ids; parameter collection asks naturally
+  and still counts as the same typed-message call.
+- Button/quick-reply clicks are saved as visitor messages and run their flow
+  without AI unless parameter collection is needed.
+- Test chat uses the hidden `channel="test"`, `visitorId="dashboard-test"`
+  contact. It runs the flow's draft (or live when no draft) even when inactive,
+  shows a "Why" trace (trigger, flow, steps, parameters, tokens, chain limit),
+  and is excluded from Contacts, counts, stats, metering and alerts. Reset
+  deletes its messages.
+- Typing delays are reveal metadata on the response, not a server sleep: the
+  widget shows messages before the delay immediately, then the typing indicator,
+  then the next messages. History always loads instantly. Delayed broadcasts
+  keep other open clients in the same order.
+- Rich messages are stored in `Message.payload`; `Message.content` stays plain
+  text for history/AI context.
+- The widget header has a three-line menu next to Close with **Delete
+  conversation**: it deletes all stored messages for that visitor and resets
+  the thread to the welcome message.
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| AI triggers per bot | `FLOWS_MAX_TRIGGERS_PER_BOT` (default 30, max 1000) |
+| Upload size | `FLOWS_UPLOAD_MAX_MB` (default 10, max 200) |
+| Saved nodes per flow | 300 |
+| Runtime steps per flow | 500 |
+| Chained flow runs per visitor event | 5 |
+| Typing delay per node | 0.5–10 s |
+| Total typing delay per visitor event | 15 s |
+| Condition rules per node | 20 |
+| AI fields per node | 20 |
+| Allowed values per field | 20 |
+| API headers/mappings per node | 20 |
+| API response read | 512 KB |
+| API timeout | 1–20 s |
+| Cards per carousel / items per list | 10 |
+| Buttons / quick replies per node | 10 |
+| Link preview cache | 7 days |
+| Free AI replies | `AI_FREE_REPLIES_MONTHLY_CAP` (default 300) |
+| Visitor chat rate limit | 10 messages / minute / visitor |
+| Button click rate limit | 30 / minute / contact |
+
+### Warnings (do not block Publish)
+
+- A Button/Quick reply/Card/Carousel button or Run flow node targeting an
+  **inactive** flow publishes, but the builder shows an amber "Published with
+  warnings" panel naming the inactive flow.
+- Stripe node editor warns when Stripe is not connected or no EUR prices exist.
+- Link preview failures fall back to manual fields/dot-paths.
+- Free usage emails are sent at 80% and 100% of the monthly cap.
+- Uploaded files are not deleted when a single flow is deleted (only when the
+  bot is deleted), and old upload folders are not garbage-collected.
+
+### Manual test checklist
+
+1. **Variables**: create a custom attribute and a bot variable; try a duplicate
+   in another case → blocked and names the conflict.
+2. **Drafts**: create a flow, add Text, connect Start → watch "Saving… / Draft
+   saved" → Test chat shows the draft → Publish makes it live. Edit again: the
+   Flows list shows a red dot and the builder shows "Unpublished changes";
+   Discard resets to live. Switching Active applies immediately without changing
+   the draft. Trigger and name changes only go live on Publish.
+3. **Conversation start**: publish a second active conversation-start flow →
+   blocked with the existing flow name.
+4. **Buttons**: click a URL button and a Run-flow button; check the click is a
+   visitor message and the target output appears.
+5. **Typing delay**: Text → 2 s delay → Text in the widget: first text instantly,
+   typing indicator, then second text; reload shows both instantly.
+6. **Condition**: one true rule and Otherwise; verify each branch.
+7. **AI**: fixed-list field + Include recent conversation + Success/Error edges;
+   at the free cap the Error path runs without a model call.
+8. **API**: Test with sample values, click a response field, create a variable,
+   then confirm it appears in a later node's picker.
+9. **Actions**: Update contact first name/tags → contact page; Handoff → input
+   stays enabled, messages still arrive, admin reply does not resume; click
+   **Hand back to bot** to resume.
+10. **Stripe**: connect a test key in Connections; the node lists EUR prices;
+    test chat refuses real checkout; public flow sends a pay button.
+11. **Limits**: run an A → B → A button chain; it stops after 5 runs and logs
+    the chain limit.
+
+---
+
 ## Scripts
 
 | Command | Description |
@@ -441,7 +627,9 @@ src/
     (auth)/            # login, register, forgot-password, reset-password
     api/auth/...       # auth route handlers
     api/bots/...       # list/create + retrain
-    api/chatbots/...   # chatbot management CRUD
+    api/chatbots/...   # chatbot management CRUD, Flows, Variables, uploads, Stripe
+    api/chat/...       # public chat + button click
+    api/uploads/...    # runtime-served flow uploads
     api/dev/...        # dev-only simulator endpoints
     api/health/
     api/jvzoo/ipn/     # JVZoo JVZIPN listener
@@ -450,6 +638,7 @@ src/
     dev/jvzoo/         # dev-only IPN simulator page
     page.tsx           # public landing page
   components/          # logo, auth forms, landing, bots, users, dev tools
+  components/flows/    # canvas, node editors, variable picker, test chat, renderers
   lib/
     ai/embeddings.ts   # OpenAI-compatible embeddings (EMBED_DIM, no key logging)
     bots/crawl-bot.ts  # after() crawl task: crawl, chunk, embed, swap chunks
@@ -457,6 +646,8 @@ src/
     auth-guard.ts      # requireUser / requireRole / apiUser
     db.ts              # Prisma singleton (server-only)
     email.ts           # SMTP + dev console fallback
+    flows/             # engine, validation, content/logic/action configs, uploads, Stripe node glue
+    stripe.ts          # per-bot Stripe key, EUR prices, Checkout Sessions
     jvzoo.ts           # cverify, event key, product → plan mapping
     password.ts        # bcrypt
     password-reset.ts  # single-use reset tokens + reset URLs
@@ -483,11 +674,14 @@ migration so Prisma does not report drift.
 The old `Job` table and `JobStatus` enum were removed in
 `20261128235500_drop_job_queue`; crawls no longer go through a queue.
 
-The flows system (workflows, steps, runs, run logs, custom contact attributes
-and the link-preview cache) was removed in
-`20261213150000_remove_flows_system`. Chat is plain text again: `Message.content`
-is what visitors see, and the structured `Message.parts` / `Contact.customFields`
-columns no longer exist.
+The Flows foundation was restored in `20261213203000_flows_foundation` and
+`20261214090000_flow_entry`. Prisma now includes `Flow`/`FlowStep`/`FlowDraft`,
+`ContactAttribute`/`ContactAttributeValue`, `BotVariable`, `LinkPreview`,
+`Message.payload`, `Contact.tags`, `Contact.handoffAt`, `Flow.entryKey` and
+`Bot.stripeSecretKey`. A flow has no `FlowDraft` row when its draft equals live.
+There are deliberately **no run/log tables**; the test-chat trace is returned in
+memory only. `Message.content` remains the plain text used by history and AI
+context, while `Message.payload` renders rich flow messages.
 
 ---
 
@@ -518,6 +712,7 @@ columns no longer exist.
 
 ## Next up
 
-Feature 5: **Chat API** — `POST /api/chat/:publicId` retrieves the top 4 chunks
-with pgvector cosine distance, builds a facts-only prompt, calls the LLM, saves
-the messages, counts usage and rate limits by IP (20 messages / 10 minutes).
+The Flows system is built: variables, drafts/publish, builder, triggers, all 23
+node types, AI routing, test chat, media uploads, link previews, actions,
+handoff and Stripe checkout. The current spec lives in `docs/FLOWS_SPEC.md`;
+`FLOWS_AUDIT.md` contains the audit and remaining mismatches.

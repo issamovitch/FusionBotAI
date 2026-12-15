@@ -36,6 +36,9 @@ function fakeProvider(name: AiProviderName, options: ProviderOptions): AiProvide
     async chat() {
       return { text: "ok", tokensIn: 1, tokensOut: 1 };
     },
+    async route() {
+      return null;
+    },
     async checkCredentials() {},
     async embeddings(texts) {
       return texts.map(() => [0]);

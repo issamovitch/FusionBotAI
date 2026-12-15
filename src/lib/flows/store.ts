@@ -5,9 +5,8 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { flowsUsingVariable, listFlowVariableKeys } from "@/lib/flows/references";
 import {
-  CONTACT_FIELDS,
-  SYSTEM_VARIABLES,
   normalizeVariableName,
+  reservedVariableDefinitions,
   variableKeyFromName,
 } from "@/lib/flows/variables";
 
@@ -28,6 +27,8 @@ export type BotVariableRow = {
 export type VariablesData = {
   attributes: ContactAttributeRow[];
   botVariables: BotVariableRow[];
+  /** Flow variable names already declared in this bot's flows. */
+  flowVariableKeys: string[];
 };
 
 export type VariableWriteResult<T> =
@@ -55,18 +56,7 @@ type Definition = {
 };
 
 function reservedDefinitions(): Definition[] {
-  return [
-    ...CONTACT_FIELDS.map((field) => ({
-      key: field.key,
-      name: field.label,
-      kind: "contact field",
-    })),
-    ...SYSTEM_VARIABLES.map((variable) => ({
-      key: variable.key,
-      name: variable.label,
-      kind: "system variable",
-    })),
-  ];
+  return reservedVariableDefinitions();
 }
 
 function conflictMessage(candidateName: string, existing: Definition): string {
@@ -136,7 +126,7 @@ function isUniqueError(error: unknown): boolean {
 }
 
 export async function listVariables(botId: string): Promise<VariablesData> {
-  const [attributes, botVariables] = await Promise.all([
+  const [attributes, botVariables, flowVariableKeys] = await Promise.all([
     db.contactAttribute.findMany({
       where: { botId },
       orderBy: { createdAt: "asc" },
@@ -147,9 +137,10 @@ export async function listVariables(botId: string): Promise<VariablesData> {
       orderBy: { createdAt: "asc" },
       select: BOT_VARIABLE_SELECT,
     }),
+    listFlowVariableKeys(botId),
   ]);
 
-  return { attributes, botVariables };
+  return { attributes, botVariables, flowVariableKeys };
 }
 
 export async function createContactAttribute(

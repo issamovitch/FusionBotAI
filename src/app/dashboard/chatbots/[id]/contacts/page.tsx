@@ -22,7 +22,7 @@ export default async function ChatbotContactsPage(
   if (!bot) notFound();
 
   const contacts = await db.contact.findMany({
-    where: { botId: bot.id },
+    where: { botId: bot.id, channel: { not: "test" } },
     orderBy: { lastSeen: "desc" },
     select: CONTACT_SELECT,
   });

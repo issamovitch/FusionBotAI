@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useTopLoader } from "nextjs-toploader";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 import { ContactsTable } from "@/components/chatbots/contacts-table";
+import { ConnectionsPanel } from "@/components/chatbots/connections-panel";
 import { ShareDialog } from "@/components/chatbots/share-dialog";
+import { FlowsPanel } from "@/components/flows/flows-panel";
 import { VariablesPanel } from "@/components/flows/variables-panel";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { FlagSelect } from "@/components/ui/flag-select";
@@ -21,6 +22,7 @@ import {
 } from "@/components/ui/icons";
 import type { ChatbotRow, ChatbotStatus } from "@/lib/chatbots";
 import type { ContactRow } from "@/lib/contacts";
+import { useRealtime } from "@/lib/realtime/use-realtime";
 import {
   AI_ACCESS_OPTIONS,
   aiAccessOption,
@@ -69,6 +71,7 @@ const ARABIC_DIALECTS = [
 const TABS = [
   "Configurations",
   "Contacts",
+  "Flows",
   "Variables",
   "Files",
   "Connections",
@@ -168,16 +171,61 @@ export function ChatbotView({
   initialTab?: (typeof TABS)[number];
   contacts?: ContactRow[];
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  // The top bar only reacts to <a> clicks by itself, so every tab that routes
-  // (Contacts, Variables) starts it manually.
-  const topLoader = useTopLoader();
   const [bot, setBot] = useState(chatbot);
-  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>(
-    initialTab,
-  );
+  const activeTab = initialTab;
   const [layout, setLayout] = useState<"tabs" | "menu">("tabs");
+  const [builderDirty, setBuilderDirty] = useState(false);
+  const [handoffCount, setHandoffCount] = useState(
+    () => contacts.filter((contact) => contact.handoffAt).length,
+  );
+  const handoffTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const response = await fetch(
+          `/api/chatbots/${bot.id}/contacts?handoffCount=1`,
+          { cache: "no-store" },
+        );
+        const data = (await response.json().catch(() => ({}))) as {
+          handoffCount?: number;
+        };
+        if (!cancelled && response.ok && typeof data.handoffCount === "number") {
+          setHandoffCount(data.handoffCount);
+        }
+      } catch {
+        /* keep the current count */
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+      if (handoffTimer.current) clearTimeout(handoffTimer.current);
+    };
+  }, [bot.id]);
+
+  useRealtime({
+    tokenUrl: `/api/realtime/token?botId=${encodeURIComponent(bot.id)}`,
+    onEvent: (event) => {
+      if (event.type !== "contacts") return;
+      if (handoffTimer.current) clearTimeout(handoffTimer.current);
+      handoffTimer.current = setTimeout(() => {
+        void fetch(`/api/chatbots/${bot.id}/contacts?handoffCount=1`, {
+          cache: "no-store",
+        })
+          .then(async (response) => {
+            const data = (await response.json().catch(() => ({}))) as {
+              handoffCount?: number;
+            };
+            if (response.ok && typeof data.handoffCount === "number") {
+              setHandoffCount(data.handoffCount);
+            }
+          })
+          .catch(() => undefined);
+      }, 400);
+    },
+  });
   const [dialog, setDialog] = useState<{
     type: "code" | "share";
     title: string;
@@ -209,28 +257,43 @@ export function ChatbotView({
     });
   }
 
-  function selectTab(tab: (typeof TABS)[number]) {
-    const target =
-      tab === "Contacts"
-        ? `/dashboard/chatbots/${bot.id}/contacts`
-        : tab === "Variables"
-          ? `/dashboard/chatbots/${bot.id}/variables`
-          : tab === "Configurations"
-            ? `/dashboard/chatbots/${bot.id}`
-            : null;
+  function tabHref(tab: (typeof TABS)[number]) {
+    const base = `/dashboard/chatbots/${bot.id}`;
+    switch (tab) {
+      case "Configurations":
+        return base;
+      case "Contacts":
+        return `${base}/contacts`;
+      case "Flows":
+        return `${base}/flows`;
+      case "Variables":
+        return `${base}/variables`;
+      case "Files":
+        return `${base}/files`;
+      case "Connections":
+        return `${base}/connections`;
+      case "Style":
+        return `${base}/style`;
+      case "Tools":
+        return `${base}/tools`;
+      case "Knowledge Base":
+        return `${base}/knowledge-base`;
+    }
+  }
 
-    if (!target) {
-      setActiveTab(tab);
+  function onTabClick(event: React.MouseEvent<HTMLAnchorElement>) {
+    // Switching tabs unmounts the builder: never lose edits silently.
+    if (
+      builderDirty &&
+      activeTab === "Flows" &&
+      !window.confirm(
+        "You have unsaved changes in the flow builder. Leave without saving them?",
+      )
+    ) {
+      event.preventDefault();
       return;
     }
-
-    if (pathname === target) {
-      setActiveTab(tab);
-      return;
-    }
-
-    topLoader.start();
-    router.push(target);
+    setBuilderDirty(false);
   }
 
   const content =
@@ -241,8 +304,12 @@ export function ChatbotView({
         chatbotId={bot.id}
         initialContacts={contacts}
       />
+    ) : activeTab === "Flows" ? (
+      <FlowsPanel botId={bot.id} onBuilderDirty={setBuilderDirty} />
     ) : activeTab === "Variables" ? (
       <VariablesPanel botId={bot.id} />
+    ) : activeTab === "Connections" ? (
+      <ConnectionsPanel botId={bot.id} />
     ) : (
       <EmptyPanel title={activeTab} />
     );
@@ -321,19 +388,39 @@ export function ChatbotView({
             {TABS.map((tab) => {
               const active = tab === activeTab;
               return (
-                <button
+                <a
                   key={tab}
-                  type="button"
-                  onClick={() => selectTab(tab)}
-                  aria-pressed={active}
-                  className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                  href={tabHref(tab)}
+                  onClick={onTabClick}
+                  aria-current={active ? "page" : undefined}
+                  className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition ${
                     active
                       ? "bg-brand-600 text-white shadow-sm"
                       : "text-zinc-600 hover:bg-zinc-100"
                   }`}
                 >
-                  {tab}
-                </button>
+                  {tab === "Contacts" ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      {tab}
+                      {handoffCount > 0 ? (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                            active
+                              ? "bg-white/25 text-white"
+                              : "bg-amber-100 text-amber-800 ring-1 ring-amber-200"
+                          }`}
+                          title={`${handoffCount} contact${
+                            handoffCount === 1 ? "" : "s"
+                          } need a human`}
+                        >
+                          {handoffCount}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : (
+                    tab
+                  )}
+                </a>
               );
             })}
           </div>
@@ -347,19 +434,39 @@ export function ChatbotView({
               {TABS.map((tab) => {
                 const active = tab === activeTab;
                 return (
-                  <button
+                  <a
                     key={tab}
-                    type="button"
-                    onClick={() => selectTab(tab)}
-                    aria-pressed={active}
-                    className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm font-medium transition lg:w-full ${
+                    href={tabHref(tab)}
+                    onClick={onTabClick}
+                    aria-current={active ? "page" : undefined}
+                    className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm font-medium no-underline transition lg:w-full ${
                       active
                         ? "bg-brand-600 text-white shadow-sm"
                         : "text-zinc-600 hover:bg-zinc-100"
                     }`}
                   >
-                    {tab}
-                  </button>
+                    {tab === "Contacts" ? (
+                      <span className="flex items-center justify-between gap-2">
+                        {tab}
+                        {handoffCount > 0 ? (
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                              active
+                                ? "bg-white/25 text-white"
+                                : "bg-amber-100 text-amber-800 ring-1 ring-amber-200"
+                            }`}
+                            title={`${handoffCount} contact${
+                              handoffCount === 1 ? "" : "s"
+                            } need a human`}
+                          >
+                            {handoffCount}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      tab
+                    )}
+                  </a>
                 );
               })}
             </nav>

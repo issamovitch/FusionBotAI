@@ -1,0 +1,108 @@
+/**
+ * Non-blocking Save warnings.
+ *
+ * A button or Run flow node may point at an inactive flow: that is a valid
+ * configuration (the flow can be switched on later), so saving is allowed, but
+ * the builder tells the user which flow will not run for visitors today.
+ */
+
+import {
+  readCardConfig,
+  readCarouselConfig,
+  readTypingDelayConfig,
+} from "@/lib/flows/content-config";
+import {
+  readButtonsConfig,
+  readQuickRepliesConfig,
+} from "@/lib/flows/node-config";
+import type {
+  FlowButton,
+  FlowIssue,
+  FlowOption,
+  FlowStepSnapshot,
+} from "@/lib/flows/types";
+
+function stepButtons(step: FlowStepSnapshot): FlowButton[] {
+  if (step.type === "buttons") return readButtonsConfig(step.config).buttons;
+  if (step.type === "quick_replies") {
+    return readQuickRepliesConfig(step.config).replies;
+  }
+  if (step.type === "card") return readCardConfig(step.config).buttons;
+  if (step.type === "carousel") {
+    return readCarouselConfig(step.config).cards.flatMap(
+      (card) => card.buttons,
+    );
+  }
+  return [];
+}
+
+function inactiveName(
+  flowId: string,
+  flows: FlowOption[],
+): string | null {
+  const flow = flows.find((entry) => entry.id === flowId);
+  if (!flow || flow.active) return null;
+  return flow.name;
+}
+
+/** Warnings for inactive button/Run flow targets, one per node + flow. */
+export function flowWarnings(
+  steps: FlowStepSnapshot[],
+  flows: FlowOption[],
+): FlowIssue[] {
+  const warnings: FlowIssue[] = [];
+  const seen = new Set<string>();
+  const add = (stepKey: string, flowId: string, message: string) => {
+    const signature = `${stepKey}:${flowId}`;
+    if (seen.has(signature)) return;
+    seen.add(signature);
+    warnings.push({ stepKey, message });
+  };
+
+  for (const step of steps) {
+    if (step.type === "run_flow") {
+      const target =
+        typeof step.config.flowId === "string"
+          ? step.config.flowId.trim()
+          : "";
+      const name = target ? inactiveName(target, flows) : null;
+      if (name) {
+        add(
+          step.key,
+          target,
+          `This node runs “${name}”, which is inactive. Turn it on for this step to work.`,
+        );
+      }
+      continue;
+    }
+
+    for (const button of stepButtons(step)) {
+      if (button.action.type !== "flow") continue;
+      const name = inactiveName(button.action.flowId, flows);
+      if (!name) continue;
+      add(
+        step.key,
+        button.action.flowId,
+        `“${button.label || "Button"}” runs “${name}”, which is inactive. Turn it on for this button to work.`,
+      );
+    }
+  }
+
+  let delayMs = 0;
+  let firstDelayKey: string | null = null;
+  for (const step of steps) {
+    if (step.type !== "typing_delay") continue;
+    if (!firstDelayKey) firstDelayKey = step.key;
+    delayMs += readTypingDelayConfig(step.config).seconds * 1_000;
+  }
+  if (delayMs > 15_000) {
+    warnings.push({
+      stepKey: firstDelayKey,
+      message: `Typing delays total ${(delayMs / 1_000).toFixed(
+        1,
+      )} s; the runtime uses at most 15 s per visitor event.`,
+    });
+  }
+
+  return warnings;
+}

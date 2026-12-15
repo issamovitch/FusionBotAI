@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const auth = await apiUser("admin", "agency");
   if (auth.error) return auth.error;
 
@@ -17,8 +17,19 @@ export async function GET(_request: Request, { params }: Params) {
   const botId = await findOwnedBot(auth.user, id);
   if (!botId) return jsonError("Chatbot not found", 404);
 
+  if (new URL(request.url).searchParams.get("handoffCount") === "1") {
+    const handoffCount = await db.contact.count({
+      where: {
+        botId,
+        channel: { not: "test" },
+        handoffAt: { not: null },
+      },
+    });
+    return NextResponse.json({ handoffCount });
+  }
+
   const contacts = await db.contact.findMany({
-    where: { botId },
+    where: { botId, channel: { not: "test" } },
     orderBy: { lastSeen: "desc" },
     select: CONTACT_SELECT,
   });

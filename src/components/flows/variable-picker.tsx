@@ -50,6 +50,12 @@ type Props = {
   onCreateFlowVariable?: (
     name: string,
   ) => Promise<string | null> | string | null;
+  /** Told when the + dialog created a bot variable or custom attribute. */
+  onVariableCreated?: (created: {
+    kind: "custom_attribute" | "bot_variable";
+    key: string;
+    name: string;
+  }) => void;
   /** Hide the + button (read-only pickers). */
   allowCreate?: boolean;
   disabled?: boolean;
@@ -80,6 +86,7 @@ export function VariablePicker({
   onChange,
   flowVariables = [],
   onCreateFlowVariable,
+  onVariableCreated,
   allowCreate = true,
   disabled = false,
   className = "",
@@ -195,6 +202,11 @@ export function VariablePicker({
         }
 
         setAttributes((current) => [...current, data.attribute!]);
+        onVariableCreated?.({
+          kind: "custom_attribute",
+          key: data.attribute.key,
+          name: data.attribute.name,
+        });
         onChange(data.attribute.key);
         closeCreate();
         return;
@@ -215,6 +227,11 @@ export function VariablePicker({
       }
 
       setBotVariables((current) => [...current, data.variable!]);
+      onVariableCreated?.({
+        kind: "bot_variable",
+        key: data.variable.key,
+        name: data.variable.name,
+      });
       onChange(data.variable.key);
       closeCreate();
     } catch {

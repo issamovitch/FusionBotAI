@@ -5,6 +5,7 @@ import { ContactDetail } from "@/components/chatbots/contact-detail";
 import { requireRole } from "@/lib/auth-guard";
 import { CONTACT_SELECT, toContactRow } from "@/lib/contacts";
 import { db } from "@/lib/db";
+import { parseMessagePayload } from "@/lib/flows/message-payload";
 
 export const metadata: Metadata = { title: "Contact" };
 
@@ -40,6 +41,7 @@ export default async function ContactPage(
       id: true,
       role: true,
       content: true,
+      payload: true,
       createdAt: true,
       tokensIn: true,
       tokensOut: true,
@@ -62,6 +64,7 @@ export default async function ContactPage(
         id: message.id,
         role: message.role,
         content: message.content,
+        payload: parseMessagePayload(message.payload),
         senderName: message.senderName,
         createdAt: message.createdAt.toISOString(),
         tokensIn: message.tokensIn,

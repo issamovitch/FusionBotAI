@@ -70,6 +70,16 @@ export async function PATCH(request: Request, { params }: Params) {
   if (has("phone")) data.phone = parsed.data.phone || null;
   if (has("gender")) data.gender = parsed.data.gender || null;
   if (has("notes")) data.notes = parsed.data.notes || null;
+  if (has("tags") && parsed.data.tags) {
+    const seen = new Set<string>();
+    data.tags = parsed.data.tags.flatMap((tag) => {
+      const value = tag.trim();
+      const key = value.toLowerCase();
+      if (!value || seen.has(key)) return [];
+      seen.add(key);
+      return [value];
+    });
+  }
   if (has("language") && parsed.data.language) {
     data.language = parsed.data.language;
   }

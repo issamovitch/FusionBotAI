@@ -14,6 +14,7 @@ export const CONTACT_SELECT = {
   language: true,
   gender: true,
   notes: true,
+  tags: true,
   country: true,
   ip: true,
   userAgent: true,
@@ -27,6 +28,7 @@ export const CONTACT_SELECT = {
   isDesktop: true,
   firstSeen: true,
   lastSeen: true,
+  handoffAt: true,
   _count: { select: { messages: true } },
 } as const;
 
@@ -46,6 +48,7 @@ export type ContactRow = {
   language: string;
   gender: string | null;
   notes: string | null;
+  tags: string[];
   country: string | null;
   ip: string | null;
   userAgent: string | null;
@@ -60,6 +63,7 @@ export type ContactRow = {
   messages: number;
   firstSeen: string;
   lastSeen: string;
+  handoffAt: string | null;
 };
 
 export const LANGUAGE_NAMES: Record<string, string> = {
@@ -114,6 +118,7 @@ export function toContactRow(contact: ContactRecord): ContactRow {
     language: contact.language,
     gender: contact.gender,
     notes: contact.notes,
+    tags: contact.tags,
     country: contact.country,
     ip: contact.ip,
     userAgent: contact.userAgent,
@@ -128,5 +133,6 @@ export function toContactRow(contact: ContactRecord): ContactRow {
     messages: contact._count.messages,
     firstSeen: contact.firstSeen.toISOString(),
     lastSeen: contact.lastSeen.toISOString(),
+    handoffAt: contact.handoffAt ? contact.handoffAt.toISOString() : null,
   };
 }

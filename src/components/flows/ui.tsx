@@ -14,3 +14,40 @@ export const dangerButtonClass =
 
 export const sectionClass =
   "rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5";
+
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onChange}
+      className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      <span
+        className={`relative inline-block h-4 w-8 rounded-full transition ${
+          checked ? "bg-emerald-500" : "bg-zinc-300"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition ${
+            checked ? "left-4" : "left-0.5"
+          }`}
+        />
+      </span>
+      {checked ? "Active" : "Inactive"}
+    </button>
+  );
+}

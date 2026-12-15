@@ -187,6 +187,16 @@ export const contactSchema = z.object({
     .max(2000, "Notes are too long")
     .optional()
     .default(""),
+  tags: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, "Tags cannot be empty")
+        .max(40, "A tag must be 40 characters or fewer"),
+    )
+    .max(30, "Keep up to 30 tags")
+    .optional(),
   language: z
     .string()
     .trim()

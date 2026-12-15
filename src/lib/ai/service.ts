@@ -11,9 +11,11 @@ import {
   type AiChatRequest,
   type AiProvider,
   type AiProviderName,
+  type AiRouteDecision,
+  type AiRouteRequest,
 } from "@/lib/ai/types";
 
-export type AiOperation = "chat" | "embeddings";
+export type AiOperation = "chat" | "route" | "embeddings";
 
 export type AiProviderFailure = {
   provider: AiProviderName;
@@ -24,6 +26,7 @@ export type AiProviderFailure = {
 export type AiService = {
   readonly providers: readonly AiProvider[];
   chat(request: AiChatRequest): Promise<AiChatReply>;
+  route(request: AiRouteRequest): Promise<AiRouteDecision | null>;
   embeddings(texts: string[]): Promise<number[][]>;
 };
 
@@ -101,6 +104,14 @@ export function createAiService({
       const { value, provider } = await run("chat", (entry) =>
         entry.chat(request),
       );
+      return { ...value, provider: provider.name, model: provider.model };
+    },
+
+    async route(request) {
+      const { value, provider } = await run("route", (entry) =>
+        entry.route(request),
+      );
+      if (!value) return value;
       return { ...value, provider: provider.name, model: provider.model };
     },
 

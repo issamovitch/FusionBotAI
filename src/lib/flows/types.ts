@@ -133,15 +133,113 @@ export type FlowStepBranches = {
   else?: string | null;
   success?: string | null;
   error?: string | null;
+  /** Condition rules; each rule carries its own target. */
+  rules?: ConditionRule[];
 };
 
 export type FlowStepSnapshot = {
   key: string;
   type: FlowStepType;
   position: number;
+  /** Canvas coordinates. */
+  x: number;
+  y: number;
   config: Record<string, unknown>;
   nextKey: string | null;
   branches: FlowStepBranches | null;
+};
+
+export type FlowTriggerSettings = {
+  triggerType: FlowTriggerType;
+  triggerName: string;
+  triggerDescription: string;
+  triggerParameters: FlowTriggerParameter[];
+};
+
+/** Flow settings are only the name and the on/off switch. */
+export type FlowSettings = {
+  name: string;
+  active: boolean;
+};
+
+export type FlowSaveInput = FlowSettings &
+  FlowTriggerSettings & {
+    /** Node the Start node connects to. Null only while the flow is empty. */
+    entryKey: string | null;
+    steps: FlowStepSnapshot[];
+  };
+
+export type FlowSummary = {
+  id: string;
+  name: string;
+  active: boolean;
+  triggerType: FlowTriggerType;
+  triggerName: string;
+  triggerDescription: string;
+  stepCount: number;
+  updatedAt: string;
+  /** True when the flow has a draft that differs from live. */
+  hasDraft: boolean;
+};
+
+export type FlowDetail = FlowSaveInput & {
+  id: string;
+  botId: string;
+  updatedAt: string;
+};
+
+export type FlowOption = {
+  id: string;
+  name: string;
+  /** Inactive targets are allowed but the builder warns about them. */
+  active: boolean;
+};
+
+/** Another flow with an AI trigger (unique names + the 30-trigger cap). */
+export type FlowTriggerPeer = {
+  id: string;
+  name: string;
+  triggerName: string;
+};
+
+/** A flow that also starts on a first message (only one may be active). */
+export type FlowNamePeer = {
+  id: string;
+  name: string;
+};
+
+/** Everything the builder needs to load and validate one flow. */
+export type FlowDetailContext = {
+  flow: FlowDetail;
+  /** Other AI-triggered flows of this bot. */
+  peers: FlowTriggerPeer[];
+  /** Other active conversation-start flows. */
+  conversationStartPeers: FlowNamePeer[];
+  /** Every flow of the bot (button / Run flow targets). */
+  flows: FlowOption[];
+  maxTriggers: number;
+  /** True when the builder's draft differs from the live flow. */
+  hasUnpublishedChanges: boolean;
+  /** Last draft autosave time, or null when draft equals live. */
+  draftSavedAt: string | null;
+};
+
+export type FlowValidationContext = {
+  /** Other AI-triggered flows of this bot. */
+  peers: FlowTriggerPeer[];
+  /** Other active conversation-start flows. */
+  conversationStartPeers: FlowNamePeer[];
+  /** Every flow of the bot (button / Run flow targets). */
+  flows: FlowOption[];
+  maxTriggers: number;
+};
+
+/** One Save validation problem, attached to a node or a panel. */
+export type FlowIssue = {
+  stepKey: string | null;
+  /** `trigger` and `entry` belong to the Start node; `flow` to settings. */
+  scope?: "trigger" | "entry" | "flow";
+  message: string;
 };
 
 /** What a button or quick reply does when clicked. */

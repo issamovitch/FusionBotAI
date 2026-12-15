@@ -170,8 +170,15 @@ export function ContactsTable({
                         />
                       </span>
                       <span className="min-w-0">
-                        <span className="block max-w-[220px] truncate font-medium text-zinc-900">
-                          {contact.displayName}
+                        <span className="flex items-center gap-1.5">
+                          <span className="block max-w-[220px] truncate font-medium text-zinc-900">
+                            {contact.displayName}
+                          </span>
+                          {contact.handoffAt ? (
+                            <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 ring-1 ring-amber-200">
+                              Needs human
+                            </span>
+                          ) : null}
                         </span>
                         {contact.email && (
                           <span className="mt-0.5 block max-w-[260px] truncate text-xs text-zinc-400">

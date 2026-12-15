@@ -151,6 +151,28 @@ export function sendFreeUsageEmail(
   );
 }
 
+/** An agency-defined email sent by a flow's Send email or Handoff node. */
+export function sendFlowEmail({
+  to,
+  subject,
+  text,
+}: {
+  to: string;
+  subject: string;
+  text: string;
+}) {
+  const safe = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  const html = `
+    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111827">
+      <pre style="margin:0;white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.55">${safe}</pre>
+    </div>
+  `;
+  return send(to, subject, text, html);
+}
+
 /** An own-key chatbot whose saved key failed on the last request. */
 export function sendAiKeyFailureEmail(
   to: string,

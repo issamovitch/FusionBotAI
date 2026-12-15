@@ -5,7 +5,11 @@ import { describeAiFailure, resolveBotAi } from "@/lib/ai/bot";
 import { FREE_REPLY_MAX_OUTPUT_TOKENS } from "@/lib/ai/free-usage";
 import { currentFreeUsage, recordBotFreeReply } from "@/lib/ai/usage";
 import { sendAiKeyFailureEmail } from "@/lib/email";
-import { broadcastMessage } from "@/lib/realtime/events";
+import { runTypedMessage } from "@/lib/flows/chat-runtime";
+import type { ChatTurnMessage } from "@/lib/flows/chat-runtime";
+import { persistFlowMessages } from "@/lib/flows/messages";
+import { textPayload } from "@/lib/flows/message-payload";
+import { broadcastContactsChanged, broadcastMessage } from "@/lib/realtime/events";
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { rateLimit, sweepRateLimits } from "@/lib/rate-limit";
 import {
@@ -59,6 +63,7 @@ export async function GET(request: Request) {
   const visitorId = (url.searchParams.get("visitorId") ?? "").trim();
   const channel = normalizeChannel(url.searchParams.get("channel"));
 
+  if (channel === "test") return json({ error: "Invalid channel." }, 400);
   if (!botKey) return json({ error: "Missing chatbot." }, 400);
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return json({ error: "Missing visitor id." }, 400);
@@ -72,7 +77,7 @@ export async function GET(request: Request) {
 
   const contact = await db.contact.findFirst({
     where: { botId: bot.id, channel, visitorId },
-    select: { id: true },
+    select: { id: true, handoffAt: true },
   });
   if (!contact) return json({ messages: [] });
 
@@ -84,16 +89,19 @@ export async function GET(request: Request) {
       id: true,
       role: true,
       content: true,
+      payload: true,
       createdAt: true,
     },
   });
 
   return json({
     contactId: contact.id,
+    handoff: Boolean(contact.handoffAt),
     messages: rows.reverse().map((row) => ({
       id: row.id,
       role: row.role,
       content: row.content,
+      payload: row.payload,
       createdAt: row.createdAt.toISOString(),
     })),
   });
@@ -103,9 +111,8 @@ export async function GET(request: Request) {
  * POST /api/chat
  * { botId, visitorId, message, channel = "web" }
  *
- * Upserts the visitor contact, stores the message, loads the last 20 messages
- * and asks the bot's AI provider for a reply. The API key never leaves the
- * server.
+ * Upserts the visitor contact, stores the message, then routes it: conversation
+ * start flow, AI trigger (with parameter collection) or a normal AI answer.
  */
 export async function POST(request: Request) {
   let body: unknown;
@@ -136,6 +143,7 @@ export async function POST(request: Request) {
       : undefined;
 
   if (!botKey) return json({ error: "Missing chatbot." }, 400);
+  if (channel === "test") return json({ error: "Invalid channel." }, 400);
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return json({ error: "Missing visitor id." }, 400);
   }
@@ -166,17 +174,13 @@ export async function POST(request: Request) {
   });
   if (!bot) return json({ error: "Chatbot not found." }, 404);
 
-  // Captured once so the helpers below keep a non-null type.
   const botId = bot.id;
   const botName = bot.name;
   const botCreatedAt = bot.createdAt;
   const ownerEmail = bot.agency?.email ?? null;
   const botFallback = bot.fallbackMessage?.trim() || FAILED_MESSAGE;
-
   const now = new Date();
 
-  // Per-bot access option. Free mode uses the platform OpenAI key only;
-  // own-key modes never fall back to a platform key.
   const botAi = resolveBotAi(bot, {
     onOwnKeyError: (failure) => {
       const text = describeAiFailure(failure).slice(0, 500);
@@ -188,7 +192,6 @@ export async function POST(request: Request) {
         bot.lastAiError !== text ||
         failedAt - lastFailure > AI_ERROR_EMAIL_COOLDOWN_MS;
 
-      // Dashboard alert and owner email, without blocking the reply.
       if (!shouldNotify) return;
       void (async () => {
         await db.bot.update({
@@ -222,8 +225,6 @@ export async function POST(request: Request) {
     );
   }
 
-  // Free bots have a monthly AI reply quota. At the cap the visitor gets the
-  // bot's fallback message instead of another model call.
   const freeUsage =
     botAi.access === "free"
       ? await currentFreeUsage({ id: bot.id, createdAt: bot.createdAt }, now)
@@ -251,68 +252,17 @@ export async function POST(request: Request) {
       ...parsed,
     },
     update: { lastSeen: now, ip, userAgent, country, language, ...parsed },
-    select: { id: true },
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      phone: true,
+      avatarUrl: true,
+      country: true,
+      handoffAt: true,
+    },
   });
-
-  /** Stores and broadcasts one assistant message (AI answer or fallback). */
-  async function saveAssistant({
-    text,
-    tokensIn = 0,
-    tokensOut = 0,
-    model,
-    aiReply = false,
-  }: {
-    text: string;
-    tokensIn?: number;
-    tokensOut?: number;
-    model?: string | null;
-    aiReply?: boolean;
-  }): Promise<RealtimeMessage> {
-    const row = await db.message.create({
-      data: {
-        contactId: contact.id,
-        botId,
-        channel,
-        role: "assistant",
-        content: text,
-        tokensIn,
-        tokensOut,
-        ...(model ? { aiModel: model } : {}),
-        aiReply,
-      },
-      select: { id: true, createdAt: true },
-    });
-
-    const event: RealtimeMessage = {
-      id: row.id,
-      role: "assistant",
-      content: text,
-      senderName: null,
-      createdAt: row.createdAt.toISOString(),
-      tokensIn,
-      tokensOut,
-      ...(model ? { model } : {}),
-    };
-
-    await broadcastMessage({
-      botId,
-      contactId: contact.id,
-      message: event,
-    });
-    return event;
-  }
-
-  /** The bot's fallback message, used at the free cap and on own-key failures. */
-  async function sendFallback(extra: Record<string, unknown> = {}) {
-    const text = botFallback;
-    const assistantEvent = await saveAssistant({ text });
-    return json({
-      reply: text,
-      contactId: contact.id,
-      messages: [userEvent, assistantEvent],
-      ...extra,
-    });
-  }
 
   const userMessage = await db.message.create({
     data: {
@@ -336,16 +286,34 @@ export async function POST(request: Request) {
     ...(clientId ? { clientId } : {}),
   };
 
-  // Show the visitor's message on every open dashboard immediately, before
-  // waiting for the model.
   await broadcastMessage({
     botId: bot.id,
     contactId: contact.id,
     message: userEvent,
   });
 
-  if (freeLimitReached) {
-    return sendFallback({ limitReached: true });
+  if (contact.handoffAt) {
+    return json({
+      reply: null,
+      handoff: true,
+      contactId: contact.id,
+      messages: [userEvent],
+    });
+  }
+
+  async function sendFallback(extra: Record<string, unknown> = {}) {
+    const events = await persistFlowMessages({
+      botId,
+      contactId: contact.id,
+      channel,
+      messages: [{ text: botFallback, payload: textPayload(botFallback) }],
+    });
+    return json({
+      reply: botFallback,
+      contactId: contact.id,
+      messages: [userEvent, ...events],
+      ...extra,
+    });
   }
 
   const recent = await db.message.findMany({
@@ -354,31 +322,41 @@ export async function POST(request: Request) {
     take: HISTORY_LIMIT,
     select: { role: true, content: true },
   });
-
   const history = recent
     .slice()
     .reverse()
     .map((entry) => ({ role: entry.role, content: entry.content }));
-  const systemInstruction = (bot.instructions || bot.systemPrompt || "").trim();
 
-  // Free replies are capped so one message cannot cost much more than a
-  // normal answer; own-key bots use their configured limit.
   const maxOutputTokens =
     botAi.access === "free"
       ? Math.min(bot.maxOutputTokens, FREE_REPLY_MAX_OUTPUT_TOKENS)
       : bot.maxOutputTokens;
 
-  let reply: {
-    text: string;
-    tokensIn: number;
-    tokensOut: number;
-    model?: string;
-  };
-
+  let turn;
   try {
-    reply = await botAi.service.chat({
-      systemInstruction,
+    turn = await runTypedMessage({
+      bot: {
+        id: bot.id,
+        name: bot.name,
+        instructions: (bot.instructions || bot.systemPrompt || "").trim(),
+        fallbackMessage: botFallback,
+        ownerEmail,
+      },
+      ai: botAi.service,
+      contact: {
+        id: contact.id,
+        botId: bot.id,
+        firstName: contact.firstName,
+        lastName: contact.lastName,
+        email: contact.email,
+        phone: contact.phone,
+        avatarUrl: contact.avatarUrl,
+        country: contact.country,
+      },
       history,
+      isFirstMessage: recent.length <= 1,
+      allowAi: !freeLimitReached,
+      isTest: false,
       maxOutputTokens,
     });
   } catch (error) {
@@ -390,8 +368,6 @@ export async function POST(request: Request) {
         ? (error as { status: number }).status
         : 0;
 
-    // A rejected/expired own key is a configuration problem: tell the owner
-    // already did (via onOwnKeyError) and show the fallback to the visitor.
     if (botAi.usesOwnKey) return sendFallback();
 
     if (status === 429) {
@@ -408,21 +384,59 @@ export async function POST(request: Request) {
     return json({ error: FAILED_MESSAGE, contactId: contact.id }, 502);
   }
 
-  const text = reply.text?.trim() || botFallback;
-  const aiGenerated = Boolean(reply.text?.trim());
-  const answerModel = aiGenerated ? (reply.model ?? botAi.model) : null;
+  if (turn.kind === "limit") {
+    return sendFallback({ limitReached: true });
+  }
 
-  const assistantEvent = await saveAssistant({
-    text,
-    tokensIn: reply.tokensIn,
-    tokensOut: reply.tokensOut,
-    model: answerModel,
-    aiReply: aiGenerated,
+  const silent =
+    turn.messages.length === 0 &&
+    Boolean(turn.trace.trigger) &&
+    !turn.trace.error;
+
+  const outgoing: ChatTurnMessage[] =
+    turn.messages.length > 0
+      ? turn.messages
+      : silent
+        ? []
+        : [
+            {
+              stepKey: "fallback",
+              text: botFallback,
+              payload: textPayload(botFallback),
+            },
+          ];
+
+  const events = await persistFlowMessages({
+    botId,
+    contactId: contact.id,
+    channel,
+    messages: outgoing.map((entry) => ({
+      text: entry.text,
+      payload: entry.payload,
+      delayBeforeMs: entry.delayBeforeMs,
+      tokensIn: entry.tokensIn,
+      tokensOut: entry.tokensOut,
+      model: entry.model,
+    })),
   });
 
-  // Count only AI-generated replies for free bots; fallback messages never
-  // reach this counter.
-  if (botAi.access === "free" && aiGenerated) {
+  let handedOff = false;
+  if (turn.contactUpdated) {
+    await broadcastContactsChanged({ botId, contactId: contact.id });
+    const row = await db.contact.findUnique({
+      where: { id: contact.id },
+      select: { handoffAt: true },
+    });
+    handedOff = Boolean(row?.handoffAt);
+  }
+
+  // Every typed message is one AI call for the free quota; each AI node adds
+  // one more. Clicks are free (their route handles parameter/AI nodes).
+  const freeCalls =
+    botAi.access === "free" && !freeLimitReached
+      ? 1 + (turn.aiNodeCalls ?? 0)
+      : 0;
+  for (let call = 0; call < freeCalls; call += 1) {
     try {
       await recordBotFreeReply({
         botId,
@@ -439,8 +453,62 @@ export async function POST(request: Request) {
   }
 
   return json({
-    reply: text,
+    reply: outgoing.map((entry) => entry.text).join("\n\n"),
     contactId: contact.id,
-    messages: [userEvent, assistantEvent],
+    messages: [userEvent, ...events],
+    ...(handedOff ? { handoff: true } : {}),
+    ...(silent ? { silent: true } : {}),
   });
+}
+
+/**
+ * DELETE /api/chat
+ * { botId, visitorId, channel = "web" }
+ * Removes every stored message of the visitor's conversation; the widget's
+ * local welcome message stays.
+ */
+export async function DELETE(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid request" }, 400);
+  }
+
+  const payload = (body ?? {}) as {
+    botId?: unknown;
+    visitorId?: unknown;
+    channel?: unknown;
+  };
+  const botKey = typeof payload.botId === "string" ? payload.botId.trim() : "";
+  const visitorId =
+    typeof payload.visitorId === "string" ? payload.visitorId.trim() : "";
+  const channel = normalizeChannel(payload.channel);
+
+  if (!botKey) return json({ error: "Missing chatbot." }, 400);
+  if (channel === "test") return json({ error: "Invalid channel." }, 400);
+  if (!VISITOR_ID_PATTERN.test(visitorId)) {
+    return json({ error: "Missing visitor id." }, 400);
+  }
+
+  const bot = await db.bot.findFirst({
+    where: { OR: [{ publicId: botKey }, { id: botKey }] },
+    select: { id: true },
+  });
+  if (!bot) return json({ error: "Chatbot not found." }, 404);
+
+  const contact = await db.contact.findFirst({
+    where: { botId: bot.id, channel, visitorId },
+    select: { id: true },
+  });
+  if (!contact) return json({ ok: true });
+
+  await db.message.deleteMany({ where: { contactId: contact.id } });
+  await db.contact.update({
+    where: { id: contact.id },
+    data: { lastSeen: new Date() },
+  });
+  await broadcastContactsChanged({ botId: bot.id, contactId: contact.id });
+
+  return json({ ok: true });
 }

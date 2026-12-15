@@ -432,13 +432,15 @@ export function VariablesPanel({ botId }: { botId: string }) {
               placeholder="Company"
               className={inputClass}
             />
-            {newAttributeName.trim() ? (
-              <span className="mt-1 block text-[10px] text-zinc-400">
-                Variable: {"{"}
-                {attributeKeyPreview}
-                {"}"}
-              </span>
-            ) : null}
+            <span className="mt-1 block h-4 text-[10px] text-zinc-400">
+              {newAttributeName.trim() ? (
+                <>
+                  Variable: {"{"}
+                  {attributeKeyPreview}
+                  {"}"}
+                </>
+              ) : null}
+            </span>
           </label>
           <label className="block">
             <span className={labelClass}>Type</span>
@@ -454,7 +456,7 @@ export function VariablesPanel({ botId }: { botId: string }) {
               ))}
             </select>
           </label>
-          <div className="flex items-end">
+          <div className="flex items-end pb-5">
             <button
               type="submit"
               className={primaryButtonClass}
@@ -540,13 +542,15 @@ export function VariablesPanel({ botId }: { botId: string }) {
               placeholder="Support email"
               className={inputClass}
             />
-            {newVariableName.trim() ? (
-              <span className="mt-1 block text-[10px] text-zinc-400">
-                Variable: {"{"}
-                {variableKeyPreview}
-                {"}"}
-              </span>
-            ) : null}
+            <span className="mt-1 block h-4 text-[10px] text-zinc-400">
+              {newVariableName.trim() ? (
+                <>
+                  Variable: {"{"}
+                  {variableKeyPreview}
+                  {"}"}
+                </>
+              ) : null}
+            </span>
           </label>
           <label className="block">
             <span className={labelClass}>Value</span>
@@ -558,7 +562,7 @@ export function VariablesPanel({ botId }: { botId: string }) {
               className={inputClass}
             />
           </label>
-          <div className="flex items-end">
+          <div className="flex items-end pb-5">
             <button
               type="submit"
               className={primaryButtonClass}

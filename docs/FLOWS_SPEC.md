@@ -1,0 +1,181 @@
+# FusionBot Flows Spec
+
+Flows let a chatbot do more than answer from its own text: collect data, call APIs, take actions and
+send rich replies. Agencies build everything visually, without code. Keep it simple: one place for
+each job, no feature that isn't listed here.
+
+## 1. How the bot works
+
+Every typed visitor message goes to the AI. The AI receives the bot's system instructions,
+the last 20 messages (including button clicks shown as messages) and the bot's triggers as
+tools (function calling).
+
+The AI either answers normally using the system instructions, or calls a trigger.
+If a trigger has parameters, the AI asks the visitor for the missing ones in natural
+conversation, in any language, and never guesses. Each value is validated by its type and
+saved to its variable. Then the trigger runs its flow.
+
+A flow runs from start to finish. It never waits for typed input: collecting data is the trigger's
+job.
+A flow never pauses. Branching between paths is done with buttons that run other flows. If
+the visitor types instead of clicking, it is a normal message to the AI, which sees the buttons
+in the history.
+The AI only decides. Code does the work: saving values, calling APIs, sending messages,
+running flows.
+Messages sync live between the widget and the dashboard contact page (Centrifugo).
+
+## 2. Triggers
+
+Each flow has a Start node, created automatically with the flow, that can't be deleted. The Start
+node holds the flow's trigger and shows it on the canvas. Flow settings hold the name and the
+on/off switch. The name and trigger settings are part of the draft and only go live on Publish; the
+on/off switch is not part of the draft and applies immediately.
+
+Trigger types:
+
+- **None:** the flow runs only from a button or another flow.
+- **Conversation start:** runs on the visitor's first message. Only one active flow per bot can
+  use this trigger.
+- **AI:** a name, a description of when to use it, and parameters if the flow needs data (a trigger
+  can have none). Every parameter is required. Sent to the AI as a tool.
+
+Parameters (AI triggers):
+
+Each has a name, a description, a type (text, name, email, phone, number, date) and a
+variable to save to. A small + button next to the variable picker creates a new variable on the
+spot.
+The AI asks for missing ones and never invents values. Values are validated by type.
+
+Rules:
+
+- Trigger names are natural, in any language, with spaces, and unique per bot. Code sends the
+  AI a hidden internal ID; the AI understands the trigger from its name and description.
+- The internal ID never changes on rename.
+- Deleting a flow used by a button or another flow shows a warning first.
+- Maximum 30 triggers per bot, set in one config value.
+
+## 3. Nodes
+
+A flow is a chain of nodes run in order from the Start node.
+
+### Content nodes
+
+Each sends one thing to the visitor; output only, no form inputs; they render the same in the widget
+and on the contact page.
+
+| Node | What it sends |
+|---|---|
+| Text | Text with markdown and variables |
+| Image | An image (upload or URL) |
+| GIF | A GIF (upload or URL) |
+| Video | A video (upload, URL or YouTube/Vimeo) |
+| Audio | An audio file (upload or URL) |
+| File | A downloadable file (upload or URL) |
+| Link | A link with preview |
+| Buttons | Text plus buttons (see below) |
+| Quick replies | Short reply chips (see below) |
+| Card | One card with image, title, text and buttons |
+| Carousel | Several cards side by side |
+| List | A list of items with title, text and optional image |
+| Embed | Iframe or custom HTML, sandboxed |
+| Typing delay | A pause with the typing indicator |
+
+### Logic nodes
+
+| Node | What it does |
+|---|---|
+| Condition | Branches by comparing a variable to a value or another variable, with an operator picked from a select: equals, not equals, contains, does not contain, starts with, ends with, greater than, less than, is empty, is not empty. Several branches plus an else |
+| AI | Runs a prompt (with variables). Returns either natural text saved to one variable, or structured output: a list of fields, each with a type or a fixed list of allowed values, each saved to a variable. Includes recent conversation by default (last 20 messages). Has Success and Error outputs. Use it for natural replies from API data and for smart decisions, then branch with Condition |
+| Set Variable | Sets a variable to a value, another variable or a simple formula |
+| API Request | Calls an API (method, URL, headers, body, all with variables). A Test button runs it once with sample values and shows the response as a field tree. Fields are mapped to variables, and later nodes drag fields in. Adding nodes after it is never blocked; before a test, the field picker says to test the request first. Outputs: Success and Error |
+| Run flow | Runs another flow of the same bot |
+
+### Action nodes
+
+| Node | What it does |
+|---|---|
+| Update contact | Sets contact fields, custom attributes and tags |
+| Send email | Emails the bot owner, a fixed address or the contact, with variables |
+| Handoff to human | Pauses the bot for this conversation and notifies the owner, who replies from the contact page and can hand back to the bot. The widget stays usable so visitor messages are still saved and shown live |
+| Stripe checkout | Creates a Stripe checkout for chosen products (prices in euros) and sends the pay button |
+
+### Buttons and quick replies
+
+- Each one opens a URL or runs another flow (e.g. Yes runs flow A, No runs flow B).
+- On click, each can also save a value to a variable or the contact, e.g. `{plan} = Pro`.
+- A click shows as the visitor's message in the widget and in the contact page chat (live), and
+  is saved in the history.
+- Clicks are handled by code directly, with no AI call. If the flow a button runs has a trigger
+  with missing parameters, the AI asks for them.
+
+## 4. Variables
+
+All variables are used the same way: `{name}`.
+
+| Type | Lifetime | Examples |
+|---|---|---|
+| Contact fields and custom attributes | Permanent, per contact | `{name}`, `{email}`, `{company}` |
+| Flow variables | One flow run | `{order_status}` |
+| Bot variables | Permanent, same for every visitor, set by the agency | `{support_email}`, `{opening_hours}` |
+| System variables | Read only, filled automatically | `{bot_name}`, `{today}`, `{visitor_country}` |
+
+Where each type is stored:
+
+- **Contact fields:** the existing columns of the contacts table (name, email, phone, avatar).
+  `{name}` reads and writes the contact's name. They are built in and can't be deleted.
+- **Custom attributes:** defined per bot (name, type) in their own table, with one value per
+  contact in a values table (contact, attribute, value). Shown on the contact page under the
+  built-in fields.
+- **Flow variables:** kept in memory during one flow run only, not saved.
+- **Bot variables:** defined per bot with one value each, in their own table.
+- **System variables:** computed on the fly, never stored.
+- One variable picker lists all types together, grouped by type.
+
+Variables tab (a page in each chatbot, next to Flows):
+
+- Contact fields: listed, read only.
+- Custom attributes: create (name, type), rename, delete.
+- Bot variables: create (name, value), edit the value, rename, delete.
+- System variables: listed, read only, with what each one contains.
+- Every variable picker in the builder has a small + button to create a new variable on the spot.
+- Deleting one that a flow uses shows a warning first.
+
+When the AI uses API results, it only sees mapped fields, never the raw response.
+
+## 5. Builder
+
+- Visual canvas (React Flow): drag nodes, connect them, auto layout, undo and redo.
+- **Drafts:** every change in the builder autosaves to a draft copy of the flow (debounced), with a
+  small "Saving… / Draft saved" indicator. Visitors always use the live version.
+- **Publish:** replaces Save. Publish runs the existing validation and, if it passes, copies the
+  draft to live. Errors show on the nodes. There are no version numbers and no history: one live
+  copy and one draft per flow.
+- **Unpublished changes:** shown when the draft differs from live. **Discard** resets the draft to
+  the live version (with a confirmation).
+- The flows list shows a red mark on every flow that has unpublished changes.
+- Trigger settings and the flow name are part of the draft and only go live on Publish.
+- The **Active** switch is not part of the draft: turning a flow on or off applies immediately.
+- Existing flows: their current state becomes both live and draft.
+- **Test chat:** beside the canvas, runs the draft and shows which trigger ran and why.
+- Warn about unsaved changes when leaving the page while a draft change is still pending.
+- Desktop only; small screens show a friendly message.
+
+## 6. AI models and usage
+
+| Option | Key | Limit |
+|---|---|---|
+| Free (included): OpenAI GPT-6 Luna | Platform OpenAI key | 300 AI calls per bot per month |
+| OpenAI GPT-6 Luna (your key) | Agency's own key | Unlimited |
+| Gemini Flash-Lite (your key) | Agency's own key | Unlimited |
+| GLM Flash (your key, free) | Agency's own Z.ai key | Unlimited, for testing |
+
+- Every typed message and every AI node run is one AI call and counts toward the free limit.
+- Clicks do not count.
+- When the limit is reached, AI replies show the bot's fallback message.
+- If an agency's own key fails, the bot never switches to the platform key.
+- Test chat never counts toward the free limit.
+
+## 7. Not included
+
+Ask node, AI Agent node, keyword triggers, Google Sheets (later), image generation, voice, Wait, Code
+step, Random, MCP, templates, analytics, other channels.

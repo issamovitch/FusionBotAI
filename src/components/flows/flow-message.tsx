@@ -1,0 +1,382 @@
+"use client";
+
+/* eslint-disable @next/next/no-img-element -- flow media URLs are arbitrary agency-provided files; next/image cannot optimize them. */
+
+import {
+  displayHost,
+  safeEmbedUrl,
+  safeMediaUrl,
+  videoEmbed,
+} from "@/lib/flows/media";
+import type {
+  MessagePayload,
+  PayloadButton,
+  PayloadCard,
+  PayloadListItem,
+} from "@/lib/flows/message-payload";
+import { parseMessagePayload } from "@/lib/flows/message-payload";
+
+function ButtonGroup({
+  buttons,
+  accent,
+  interactive,
+  onAction,
+  quick = false,
+}: {
+  buttons: PayloadButton[];
+  accent: string;
+  interactive: boolean;
+  onAction?: (button: PayloadButton) => void;
+  quick?: boolean;
+}) {
+  if (buttons.length === 0) return null;
+
+  return (
+    <div
+      className={
+        quick ? "flex flex-wrap gap-1.5" : "flex flex-col gap-1.5"
+      }
+    >
+      {buttons.map((button, index) => (
+        <button
+          key={`${button.label}-${index}`}
+          type="button"
+          disabled={!interactive}
+          onClick={() => onAction?.(button)}
+          style={
+            quick && interactive
+              ? { borderColor: accent, color: accent }
+              : undefined
+          }
+          className={
+            quick
+              ? "rounded-full border bg-white px-2.5 py-1 text-[11px] font-semibold transition enabled:hover:bg-zinc-50 disabled:cursor-default"
+              : "w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-center text-[11px] font-semibold text-zinc-700 transition enabled:hover:bg-zinc-50 disabled:cursor-default"
+          }
+        >
+          {button.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Caption({ text }: { text: string }) {
+  if (!text) return null;
+  return <p className="text-[11px] leading-4 text-zinc-600">{text}</p>;
+}
+
+function CardBody({
+  card,
+  accent,
+  interactive,
+  onAction,
+  widthClass = "",
+}: {
+  card: PayloadCard;
+  accent: string;
+  interactive: boolean;
+  onAction?: (button: PayloadButton) => void;
+  widthClass?: string;
+}) {
+  const image = safeMediaUrl(card.imageUrl);
+  return (
+    <div
+      className={`overflow-hidden rounded-xl border border-zinc-200 bg-white ${widthClass}`}
+    >
+      {image ? (
+        <img
+          src={image}
+          alt=""
+          loading="lazy"
+          className="max-h-44 w-full object-cover"
+        />
+      ) : null}
+      <div className="space-y-1.5 px-2.5 py-2">
+        <p className="text-xs font-bold text-zinc-900">{card.title}</p>
+        {card.text ? (
+          <p className="whitespace-pre-wrap break-words text-[11px] leading-4 text-zinc-600">
+            {card.text}
+          </p>
+        ) : null}
+        <ButtonGroup
+          buttons={card.buttons}
+          accent={accent}
+          interactive={interactive}
+          onAction={onAction}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ListRow({ item }: { item: PayloadListItem }) {
+  const image = safeMediaUrl(item.imageUrl);
+  return (
+    <li className="flex items-start gap-2 border-t border-zinc-100 px-2.5 py-2 first:border-t-0">
+      {image ? (
+        <img
+          src={image}
+          alt=""
+          loading="lazy"
+          className="h-10 w-10 shrink-0 rounded-md object-cover"
+        />
+      ) : null}
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-[11px] font-bold text-zinc-900">{item.title}</p>
+        {item.text ? (
+          <p className="whitespace-pre-wrap break-words text-[11px] leading-4 text-zinc-600">
+            {item.text}
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Shared renderer for every flow message in the widget, the contact page and
+ * the test chat. Without `onAction`, buttons are read-only.
+ */
+export function FlowMessage({
+  text,
+  payload,
+  accent = "#6366f1",
+  onAction,
+}: {
+  text: string;
+  payload?: MessagePayload | null;
+  accent?: string;
+  onAction?: (button: PayloadButton) => void;
+}) {
+  const parsed = payload ?? null;
+  const interactive = Boolean(onAction);
+
+  if (!parsed || parsed.kind === "text") {
+    return (
+      <p className="whitespace-pre-wrap break-words">{parsed?.text || text}</p>
+    );
+  }
+
+  if (parsed.kind === "buttons" || parsed.kind === "quick_replies") {
+    const buttons =
+      parsed.kind === "buttons" ? parsed.buttons : parsed.replies;
+    const heading = parsed.text || text;
+
+    return (
+      <div className="space-y-2">
+        {heading ? (
+          <p className="whitespace-pre-wrap break-words">{heading}</p>
+        ) : null}
+        <ButtonGroup
+          buttons={buttons}
+          accent={accent}
+          interactive={interactive}
+          onAction={onAction}
+          quick={parsed.kind === "quick_replies"}
+        />
+      </div>
+    );
+  }
+
+  if (parsed.kind === "image" || parsed.kind === "gif") {
+    const image = safeMediaUrl(parsed.url);
+    return (
+      <div className="space-y-1.5">
+        {image ? (
+          <img
+            src={image}
+            alt={parsed.caption || ""}
+            loading="lazy"
+            className="max-h-64 w-full rounded-lg object-contain"
+          />
+        ) : (
+          <p className="text-[11px] text-zinc-500">The image is unavailable.</p>
+        )}
+        <Caption text={parsed.caption} />
+      </div>
+    );
+  }
+
+  if (parsed.kind === "video") {
+    const embed = videoEmbed(parsed.url);
+    const direct = safeMediaUrl(parsed.url);
+
+    return (
+      <div className="space-y-1.5">
+        {embed ? (
+          <iframe
+            src={embed.src}
+            title="Video"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            className="aspect-video w-full rounded-lg border border-zinc-200"
+          />
+        ) : direct ? (
+          <video
+            src={direct}
+            controls
+            playsInline
+            className="max-h-64 w-full rounded-lg border border-zinc-200"
+          />
+        ) : (
+          <p className="text-[11px] text-zinc-500">The video is unavailable.</p>
+        )}
+        <Caption text={parsed.caption} />
+      </div>
+    );
+  }
+
+  if (parsed.kind === "audio") {
+    const audio = safeMediaUrl(parsed.url);
+    return (
+      <div className="space-y-1.5">
+        {audio ? (
+          <audio src={audio} controls className="w-full" />
+        ) : (
+          <p className="text-[11px] text-zinc-500">The audio is unavailable.</p>
+        )}
+        <Caption text={parsed.caption} />
+      </div>
+    );
+  }
+
+  if (parsed.kind === "file") {
+    const file = safeMediaUrl(parsed.url);
+    return (
+      <div className="space-y-1.5">
+        {file ? (
+          <a
+            href={file}
+            target="_blank"
+            rel="noopener noreferrer"
+            download={parsed.fileName || undefined}
+            className="flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-50"
+          >
+            <span aria-hidden>↓</span>
+            <span className="truncate">{parsed.fileName || "Download file"}</span>
+          </a>
+        ) : (
+          <p className="text-[11px] text-zinc-500">The file is unavailable.</p>
+        )}
+        <Caption text={parsed.caption} />
+      </div>
+    );
+  }
+
+  if (parsed.kind === "link") {
+    const image = safeMediaUrl(parsed.imageUrl);
+    const href = safeMediaUrl(parsed.url);
+    return (
+      <div className="space-y-2">
+        {parsed.text ? (
+          <p className="whitespace-pre-wrap break-words">{parsed.text}</p>
+        ) : null}
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block overflow-hidden rounded-xl border border-zinc-200 bg-white transition hover:bg-zinc-50"
+          >
+            {image ? (
+              <img
+                src={image}
+                alt=""
+                loading="lazy"
+                className="max-h-40 w-full object-cover"
+              />
+            ) : null}
+            <div className="space-y-0.5 px-2.5 py-2">
+              <p className="line-clamp-2 text-xs font-bold text-zinc-900">
+                {parsed.title || parsed.url}
+              </p>
+              {parsed.description ? (
+                <p className="line-clamp-2 text-[11px] leading-4 text-zinc-600">
+                  {parsed.description}
+                </p>
+              ) : null}
+              <p className="truncate text-[10px] text-zinc-400">
+                {displayHost(parsed.url)}
+              </p>
+            </div>
+          </a>
+        ) : (
+          <p className="text-[11px] text-zinc-500">The link is unavailable.</p>
+        )}
+      </div>
+    );
+  }
+
+  if (parsed.kind === "card") {
+    return (
+      <CardBody
+        card={parsed.card}
+        accent={accent}
+        interactive={interactive}
+        onAction={onAction}
+      />
+    );
+  }
+
+  if (parsed.kind === "carousel") {
+    return (
+      <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1">
+        {parsed.cards.map((card, index) => (
+          <CardBody
+            key={`${card.title}-${index}`}
+            card={card}
+            accent={accent}
+            interactive={interactive}
+            onAction={onAction}
+            widthClass="min-w-[210px] max-w-[230px] shrink-0 snap-start"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (parsed.kind === "list") {
+    return (
+      <div className="space-y-2">
+        {parsed.header ? (
+          <p className="text-xs font-bold text-zinc-900">{parsed.header}</p>
+        ) : null}
+        {parsed.text ? (
+          <p className="whitespace-pre-wrap break-words text-[11px] leading-4 text-zinc-600">
+            {parsed.text}
+          </p>
+        ) : null}
+        <ul className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+          {parsed.items.map((item, index) => (
+            <ListRow key={`${item.title}-${index}`} item={item} />
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  // embed
+  const embedUrl = parsed.url ? safeEmbedUrl(parsed.url) : null;
+  const height = Math.min(Math.max(parsed.height, 120), 800);
+
+  if (!embedUrl && !parsed.html.trim()) {
+    return <p className="text-[11px] text-zinc-500">Embedded content is unavailable.</p>;
+  }
+
+  return (
+    <iframe
+      src={embedUrl ?? undefined}
+      srcDoc={embedUrl ? undefined : parsed.html}
+      title="Embedded content"
+      sandbox="allow-scripts allow-popups allow-forms"
+      referrerPolicy="no-referrer"
+      style={{ height }}
+      className="w-full rounded-lg border border-zinc-200 bg-white"
+    />
+  );
+}
+
+export function parseStoredPayload(value: unknown): MessagePayload | null {
+  return parseMessagePayload(value);
+}

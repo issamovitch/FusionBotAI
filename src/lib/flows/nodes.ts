@@ -128,7 +128,10 @@ export const FLOW_NODE_META: Record<FlowStepType, FlowNodeMeta> = {
     label: "AI",
     hint: "Run a prompt and save text or structured fields",
     category: "logic",
-    outputs: NEXT_OUTPUT,
+    outputs: [
+      { id: "success", label: "Success" },
+      { id: "error", label: "Error" },
+    ],
   },
   set_variable: {
     label: "Set variable",

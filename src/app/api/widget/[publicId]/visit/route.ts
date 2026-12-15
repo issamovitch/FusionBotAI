@@ -48,6 +48,14 @@ export async function POST(request: Request, { params }: Params) {
     typeof payload.visitorId === "string" ? payload.visitorId.trim() : "";
   const channel = normalizeChannel(payload.channel);
 
+  // "test" is reserved for the dashboard test chat.
+  if (channel === "test") {
+    return NextResponse.json(
+      { error: "Invalid channel" },
+      { status: 400, headers: CORS_HEADERS },
+    );
+  }
+
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return NextResponse.json(
       { error: "Invalid visitor id" },

@@ -21,6 +21,14 @@ export type AiChatRequest = {
   history: AiHistoryMessage[];
   /** Hard ceiling for the generated answer; providers apply it when set. */
   maxOutputTokens?: number;
+  /**
+   * Optional JSON Schema the provider must follow (structured output). Used by
+   * AI nodes with typed fields and allowed values.
+   */
+  responseSchema?: {
+    name: string;
+    schema: Record<string, unknown>;
+  };
 };
 
 export type AiChatReply = {
@@ -32,11 +40,48 @@ export type AiChatReply = {
   model?: string;
 };
 
+/** A flow trigger exposed to the model as a function tool. */
+export type AiToolDefinition = {
+  /** Stable internal name (the flow id). */
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+};
+
+export type AiRouteRequest = {
+  systemInstruction: string;
+  /** Conversation, including the visitor's current message. */
+  history: AiHistoryMessage[];
+  tools: AiToolDefinition[];
+};
+
+export type AiRouteDecision =
+  | {
+      kind: "answer";
+      text: string;
+      tokensIn: number;
+      tokensOut: number;
+      provider?: AiProviderName;
+      model?: string;
+    }
+  | {
+      kind: "tool";
+      /** Tool (flow) name. */
+      name: string;
+      arguments: Record<string, unknown>;
+      tokensIn: number;
+      tokensOut: number;
+      provider?: AiProviderName;
+      model?: string;
+    };
+
 export interface AiProvider {
   readonly name: AiProviderName;
   /** Model id used for chat. */
   readonly model: string;
   chat(request: AiChatRequest): Promise<AiChatReply>;
+  /** Intent routing with flow trigger tools. */
+  route(request: AiRouteRequest): Promise<AiRouteDecision | null>;
   /**
    * Cheap request used when an agency saves its own key. Throws when the key
    * (or the selected model) is rejected.

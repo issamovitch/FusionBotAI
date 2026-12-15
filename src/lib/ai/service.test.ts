@@ -25,6 +25,9 @@ function provider(
         tokensOut: 2,
       };
     },
+    async route() {
+      return null;
+    },
     async checkCredentials() {},
     async embeddings(texts: string[]) {
       return texts.map(() => [0.1, 0.2, 0.3]);
