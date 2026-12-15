@@ -180,7 +180,8 @@ export function buildVariableCatalog({
   botVariables = [],
   flowVariables = [],
 }: VariableCatalogInput = {}): VariableOption[] {
-  return [
+  const seen = new Set<string>();
+  const options: VariableOption[] = [
     ...CONTACT_FIELDS.map((field) => ({
       key: field.key,
       label: field.label,
@@ -213,6 +214,14 @@ export function buildVariableCatalog({
       readOnly: true,
     })),
   ];
+
+  // Names are unique per bot; keep the first definition if stale data repeats.
+  return options.filter((option) => {
+    const normalized = option.key.toLowerCase();
+    if (seen.has(normalized)) return false;
+    seen.add(normalized);
+    return true;
+  });
 }
 
 export type VariableContact = {

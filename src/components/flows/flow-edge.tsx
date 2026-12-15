@@ -2,7 +2,7 @@
 
 import {
   BaseEdge,
-  EdgeLabelRenderer,
+  EdgeToolbar,
   getSmoothStepPath,
   useReactFlow,
   type EdgeProps,
@@ -73,57 +73,56 @@ export function FlowEdge({
         />
       </g>
       {label || hovered ? (
-        <EdgeLabelRenderer>
-          <div
-            style={{
-              position: "absolute",
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-              pointerEvents: hovered ? "all" : "none",
-            }}
-            className="nodrag nopan"
-            onMouseEnter={enter}
-            onMouseLeave={leave}
-          >
-            {hovered ? (
-              <button
-                type="button"
-                title="Delete link"
-                aria-label="Delete link"
-                onMouseDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  clearLeaveTimer();
-                  setHovered(false);
-                  void deleteElements({ edges: [{ id }] });
-                }}
-                className="flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white shadow-md ring-2 ring-white transition hover:bg-red-700"
+        <EdgeToolbar
+          edgeId={id}
+          x={labelX}
+          y={labelY}
+          isVisible
+          className="nodrag nopan"
+          style={{ pointerEvents: hovered ? "all" : "none" }}
+          onMouseEnter={enter}
+          onMouseLeave={leave}
+        >
+          {hovered ? (
+            <button
+              type="button"
+              title="Delete link"
+              aria-label="Delete link"
+              onMouseDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                clearLeaveTimer();
+                setHovered(false);
+                void deleteElements({ edges: [{ id }] });
+              }}
+              className="flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white shadow-md ring-2 ring-white transition hover:bg-red-700"
+            >
+              <svg
+                width="10"
+                height="10"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
               >
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M5 7h14M9.5 7V5h5v2M7 7l.8 12h8.4L17 7"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-            ) : (
-              <span
-                style={labelStyle}
-                className="rounded bg-white px-1.5 py-0.5 text-[10px] leading-3 text-zinc-500 shadow-sm"
-              >
-                {label}
-              </span>
-            )}
-          </div>
-        </EdgeLabelRenderer>
+                <path
+                  d="M5 7h14M9.5 7V5h5v2M7 7l.8 12h8.4L17 7"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          ) : (
+            <span
+              style={labelStyle}
+              className="rounded bg-white px-1.5 py-0.5 text-[10px] leading-3 text-zinc-500 shadow-sm"
+            >
+              {label}
+            </span>
+          )}
+        </EdgeToolbar>
       ) : null}
     </>
   );

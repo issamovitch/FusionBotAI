@@ -115,8 +115,8 @@ type BuilderSnapshot = {
 const NODE_TYPES = { flowStep: StepNodeView, flowStart: StartNodeView };
 const EDGE_TYPES = { flowEdge: FlowEdge };
 
-const START_NODE_WIDTH = 190;
-const STEP_NODE_WIDTH = 200;
+const START_NODE_WIDTH = 150;
+const STEP_NODE_WIDTH = 160;
 const NODE_HEIGHT_ESTIMATE = 90;
 const NEW_NODE_GAP = 80;
 
@@ -1086,7 +1086,10 @@ function FlowBuilderInner({
   );
 
   const flowVariables = useMemo(() => {
-    const keys = new Set<string>(variables.flowVariableKeys);
+    const keys = new Set<string>();
+    for (const key of variables.flowVariableKeys) {
+      if (!baseVariableKeys.has(key)) keys.add(key);
+    }
     for (const parameter of triggerParameters) {
       if (parameter.variable && !baseVariableKeys.has(parameter.variable)) {
         keys.add(parameter.variable);
@@ -2076,6 +2079,7 @@ function FlowBuilderInner({
                   step={selectedStep}
                   steps={steps}
                   flows={context.flows}
+                  currentFlowId={flowId}
                   flowVariables={flowVariables}
                   onCreateFlowVariable={createFlowVariable}
                   onVariableCreated={noteCreatedVariable}

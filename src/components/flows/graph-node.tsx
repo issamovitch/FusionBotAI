@@ -62,7 +62,7 @@ export function StartNodeView({ data, selected }: NodeProps<StartNode>) {
 
   return (
     <div
-      className={`w-[190px] rounded-xl border bg-white text-left shadow-sm transition ${
+      className={`w-[150px] rounded-xl border bg-white text-left shadow-sm transition ${
         selected
           ? "border-brand-500 ring-2 ring-brand-500/25"
           : hasErrors
@@ -141,7 +141,7 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
 
   return (
     <div
-      className={`relative w-[200px] rounded-xl border bg-white text-left shadow-sm transition ${
+      className={`relative w-[160px] rounded-xl border bg-white text-left shadow-sm transition ${
         selected
           ? "border-brand-500 ring-2 ring-brand-500/25"
           : hasErrors

@@ -15,6 +15,7 @@ import {
   readButtonsConfig,
   readQuickRepliesConfig,
 } from "@/lib/flows/node-config";
+import { flowTargetId } from "@/lib/flows/types";
 import type {
   FlowButton,
   FlowIssue,
@@ -60,6 +61,32 @@ export function flowWarnings(
   };
 
   for (const step of steps) {
+    if (step.type === "condition") {
+      const rules = step.branches?.rules ?? [];
+      const targets: Array<{ label: string; target: string }> = [
+        ...rules.map((rule, index) => ({
+          label: `Rule ${index + 1}`,
+          target: rule.next,
+        })),
+        ...(step.branches?.else
+          ? [{ label: "Otherwise", target: step.branches.else }]
+          : []),
+      ];
+      for (const entry of targets) {
+        const flowId = flowTargetId(entry.target);
+        if (!flowId) continue;
+        const name = inactiveName(flowId, flows);
+        if (name) {
+          add(
+            step.key,
+            flowId,
+            `${entry.label} goes to "${name}", which is inactive. Turn it on for this branch to work.`,
+          );
+        }
+      }
+      continue;
+    }
+
     if (step.type === "run_flow") {
       const target =
         typeof step.config.flowId === "string"

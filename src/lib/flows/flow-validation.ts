@@ -125,7 +125,7 @@ export function validateFlowInput(
   }
 
   issues.push(...validateTrigger(input, context));
-  issues.push(...graphIssues(input.steps, input.entryKey));
+  issues.push(...graphIssues(input.steps, input.entryKey, context.flows));
   issues.push(...nodeIssues(input.steps, context.flows));
 
   return issues;

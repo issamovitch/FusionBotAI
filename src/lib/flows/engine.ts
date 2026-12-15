@@ -53,7 +53,11 @@ import {
   writeRuntimeVariable,
   type FlowRuntime,
 } from "@/lib/flows/runtime-variables";
-import type { FlowButton, FlowStepSnapshot } from "@/lib/flows/types";
+import {
+  flowTargetId,
+  type FlowButton,
+  type FlowStepSnapshot,
+} from "@/lib/flows/types";
 import { interpolateVariables } from "@/lib/flows/variables";
 import { botStripeKey, createCheckoutSession } from "@/lib/stripe";
 
@@ -351,6 +355,46 @@ export async function runFlowById({
       trace.error = "This flow ran too many steps.";
       console.warn(`[flows] step limit reached in flow ${flow.id}`);
       break;
+    }
+
+    const targetFlowId = flowTargetId(currentKey);
+    if (targetFlowId) {
+      const nested = await runFlowById({
+        flowId: targetFlowId,
+        runtime,
+        chain,
+        ignoreActive,
+        useDraft,
+        ai,
+        allowAi,
+        maxOutputTokens,
+        history,
+      });
+
+      if (nested.messages.length > 0 && pendingDelayMs > 0) {
+        const [first, ...rest] = nested.messages;
+        messages.push({
+          ...first,
+          delayBeforeMs: (first.delayBeforeMs ?? 0) + pendingDelayMs,
+        });
+        messages.push(...rest);
+        pendingDelayMs = 0;
+      } else {
+        messages.push(...nested.messages);
+      }
+      traces.push(...nested.traces);
+
+      if (nested.error) {
+        trace.error =
+          nested.error === "chain_limit"
+            ? `Flow chain limit (${MAX_CHAINED_FLOW_RUNS}) reached.`
+            : "A Condition node could not run its target flow.";
+        break;
+      }
+
+      // Jumping to another flow ends the current flow's branch.
+      currentKey = null;
+      continue;
     }
 
     const step = byKey.get(currentKey);

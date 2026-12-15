@@ -198,6 +198,21 @@ export type FlowOption = {
   active: boolean;
 };
 
+/** Prefix for Condition branch targets that run another flow. */
+export const FLOW_TARGET_PREFIX = "flow:";
+
+export function flowTargetValue(flowId: string): string {
+  return `${FLOW_TARGET_PREFIX}${flowId}`;
+}
+
+export function flowTargetId(
+  target: string | null | undefined,
+): string | null {
+  if (!target || !target.startsWith(FLOW_TARGET_PREFIX)) return null;
+  const id = target.slice(FLOW_TARGET_PREFIX.length).trim();
+  return id || null;
+}
+
 /** Another flow with an AI trigger (unique names + the 30-trigger cap). */
 export type FlowTriggerPeer = {
   id: string;

@@ -30,6 +30,7 @@ type Props = PickerProps & {
   step: FlowStepSnapshot;
   steps: FlowStepSnapshot[];
   flows: FlowOption[];
+  currentFlowId?: string;
   onChange: (step: FlowStepSnapshot) => void;
 };
 
@@ -40,6 +41,7 @@ export function NodeConfigEditor({
   step,
   steps,
   flows,
+  currentFlowId,
   flowVariables,
   onCreateFlowVariable,
   onVariableCreated,
@@ -244,6 +246,8 @@ export function NodeConfigEditor({
         botId={botId}
         step={step}
         steps={steps}
+        flows={flows}
+        currentFlowId={currentFlowId}
         flowVariables={flowVariables}
         onCreateFlowVariable={onCreateFlowVariable}
         onVariableCreated={onVariableCreated}

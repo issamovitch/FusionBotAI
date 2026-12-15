@@ -33,8 +33,10 @@ import {
   readQuickRepliesConfig,
   readTextConfig,
 } from "@/lib/flows/node-config";
+import { flowTargetId } from "@/lib/flows/types";
 import type {
   FlowIssue,
+  FlowOption,
   FlowStepSnapshot,
   FlowStepType,
 } from "@/lib/flows/types";
@@ -43,7 +45,7 @@ import type {
 export function stepOutputs(step: FlowStepSnapshot): string[] {
   if (step.type === "condition") {
     const rules = step.branches?.rules ?? [];
-    return ["else", ...rules.map((rule) => `rule:${rule.id}`)];
+    return [...rules.map((rule) => `rule:${rule.id}`), "else"];
   }
   if (step.type === "api_request") return ["success", "error"];
   if (step.type === "ai") return ["success", "error"];
@@ -172,6 +174,7 @@ export function autoLayout(
 export function graphIssues(
   steps: FlowStepSnapshot[],
   entryKey: string | null,
+  flows: FlowOption[] = [],
 ): FlowIssue[] {
   const issues: FlowIssue[] = [];
   const add = (
@@ -207,6 +210,16 @@ export function graphIssues(
     for (const output of stepOutputs(step)) {
       const target = outputTarget(step, output);
       // No target means the flow ends on that path (there is no End node).
+      const targetFlowId = flowTargetId(target);
+      if (targetFlowId) {
+        if (!flows.some((flow) => flow.id === targetFlowId)) {
+          add(
+            step.key,
+            `The “${outputLabel(step, output)}” output points to a deleted flow.`,
+          );
+        }
+        continue;
+      }
       if (target && !byKey.has(target)) {
         add(
           step.key,

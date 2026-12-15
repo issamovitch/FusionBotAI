@@ -3,7 +3,11 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
-import { VARIABLE_NAME_PATTERN } from "@/lib/flows/variables";
+import { flowTargetValue } from "@/lib/flows/types";
+import {
+  RESERVED_VARIABLE_KEYS,
+  VARIABLE_NAME_PATTERN,
+} from "@/lib/flows/variables";
 
 /**
  * Flow JSON helpers.
@@ -96,7 +100,17 @@ export async function listFlowVariableKeys(
   botId: string,
   excludeFlowId?: string,
 ): Promise<string[]> {
-  const flows = await loadFlowJson(botId, excludeFlowId);
+  const [flows, attributes, botVariables] = await Promise.all([
+    loadFlowJson(botId, excludeFlowId),
+    db.contactAttribute.findMany({
+      where: { botId },
+      select: { key: true },
+    }),
+    db.botVariable.findMany({
+      where: { botId },
+      select: { key: true },
+    }),
+  ]);
   const keys = new Set<string>();
 
   for (const flow of flows) {
@@ -107,7 +121,18 @@ export async function listFlowVariableKeys(
     }
   }
 
-  return [...keys];
+  // Setting or reading an existing contact field, custom attribute or bot
+  // variable is not the declaration of a flow variable with the same name.
+  const baseKeys = new Set<string>([
+    ...RESERVED_VARIABLE_KEYS,
+    ...attributes.map((attribute) => attribute.key),
+    ...botVariables.map((variable) => variable.key),
+  ]);
+  const normalizedBase = new Set(
+    [...baseKeys].map((key) => key.toLowerCase()),
+  );
+
+  return [...keys].filter((key) => !normalizedBase.has(key.toLowerCase()));
 }
 
 /** Names of the flows that read or write one variable. */
@@ -139,9 +164,14 @@ export async function flowsUsingVariable(
 
 function referencesFlow(value: unknown, flowId: string): boolean {
   let found = false;
+  const targetValue = flowTargetValue(flowId);
 
   function check(entry: unknown): void {
     if (found) return;
+    if (typeof entry === "string") {
+      if (entry === targetValue) found = true;
+      return;
+    }
     if (Array.isArray(entry)) {
       for (const item of entry) check(item);
       return;

@@ -28,9 +28,11 @@ import {
 import {
   CONDITION_OPERATORS,
   CONDITION_OPERATOR_LABELS,
+  flowTargetValue,
   operatorNeedsOperand,
   type ConditionOperator,
   type ConditionRule,
+  type FlowOption,
   type FlowStepBranches,
   type FlowStepSnapshot,
 } from "@/lib/flows/types";
@@ -38,6 +40,8 @@ import {
 type Props = PickerProps & {
   step: FlowStepSnapshot;
   steps: FlowStepSnapshot[];
+  flows: FlowOption[];
+  currentFlowId?: string;
   onChange: (step: FlowStepSnapshot) => void;
 };
 
@@ -52,16 +56,22 @@ function stepLabel(step: FlowStepSnapshot): string {
 function TargetSelect({
   value,
   steps,
+  flows,
+  currentFlowId,
   currentKey,
   onChange,
   label,
 }: {
   value: string;
   steps: FlowStepSnapshot[];
+  flows: FlowOption[];
+  currentFlowId?: string;
   currentKey: string;
   onChange: (value: string) => void;
   label: string;
 }) {
+  const otherFlows = flows.filter((flow) => flow.id !== currentFlowId);
+
   return (
     <select
       value={value}
@@ -70,13 +80,29 @@ function TargetSelect({
       className={`${inputClass} !py-1 text-[11px]`}
     >
       <option value="">End the flow here</option>
+      <option value="__divider_nodes__" disabled>
+        ==============
+      </option>
       {steps
         .filter((step) => step.key !== currentKey)
         .map((step) => (
           <option key={step.key} value={step.key}>
-            {stepLabel(step)}
+            Node: {stepLabel(step)}
           </option>
         ))}
+      {otherFlows.length > 0 ? (
+        <>
+          <option value="__divider_flows__" disabled>
+            ==============
+          </option>
+          {otherFlows.map((flow) => (
+            <option key={flow.id} value={flowTargetValue(flow.id)}>
+              Flow: {flow.name}
+              {flow.active ? "" : " (inactive)"}
+            </option>
+          ))}
+        </>
+      ) : null}
     </select>
   );
 }
@@ -84,9 +110,11 @@ function TargetSelect({
 function ConditionNodeEditor({
   step,
   steps,
+  flows,
+  currentFlowId,
   onChange,
   ...picker
-}: Omit<Props, "flows">) {
+}: Props) {
   const branches: FlowStepBranches = step.branches ?? {};
   const rules = branches.rules ?? [];
 
@@ -210,6 +238,8 @@ function ConditionNodeEditor({
               <TargetSelect
                 value={rule.next}
                 steps={steps}
+                flows={flows}
+                currentFlowId={currentFlowId}
                 currentKey={step.key}
                 label={`Rule ${index + 1} target`}
                 onChange={(next) => updateRule(index, { ...rule, next })}
@@ -247,6 +277,8 @@ function ConditionNodeEditor({
         <TargetSelect
           value={branches.else ?? ""}
           steps={steps}
+          flows={flows}
+          currentFlowId={currentFlowId}
           currentKey={step.key}
           label="Otherwise target"
           onChange={(value) => updateBranches({ ...branches, else: value || null })}
@@ -1203,6 +1235,8 @@ export function LogicNodeEditor(props: Props) {
       <ConditionNodeEditor
         step={step}
         steps={steps}
+        flows={props.flows}
+        currentFlowId={props.currentFlowId}
         onChange={onChange}
         {...picker}
       />
