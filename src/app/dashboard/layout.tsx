@@ -2,6 +2,7 @@ import NextTopLoader from "nextjs-toploader";
 
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requireUser } from "@/lib/auth-guard";
+import { countHandoffContacts } from "@/lib/handoff";
 
 export default async function DashboardLayout({
   children,
@@ -9,6 +10,7 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const user = await requireUser();
+  const initialHandoffCount = await countHandoffContacts(user);
 
   return (
     <DashboardShell
@@ -16,6 +18,7 @@ export default async function DashboardLayout({
         email: user.email,
         role: user.role,
       }}
+      initialHandoffCount={initialHandoffCount}
     >
       <NextTopLoader
         color="#4f46e5"

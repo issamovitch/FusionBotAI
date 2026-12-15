@@ -1,10 +1,16 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { db } from "@/lib/db";
 import { maxUploadBytes } from "@/lib/flows/config";
+import {
+  kindFromFileName,
+  mimeFromFileName,
+  type BotFile,
+} from "@/lib/flows/files";
 import {
   MEDIA_NODE_TYPES,
   type MediaNodeType,
@@ -243,4 +249,161 @@ export async function saveUpload(
     size: file.size,
     mime: declaredMime || `application/octet-stream`,
   };
+}
+
+type FileReference = {
+  displayName: string;
+  flows: Set<string>;
+};
+
+function markFileReference(
+  refs: Map<string, FileReference>,
+  storedName: string,
+  displayName: string,
+  flowName: string,
+): void {
+  if (!storedName || storedName.includes("/") || storedName.includes("\\")) {
+    return;
+  }
+  const existing = refs.get(storedName) ?? {
+    displayName: "",
+    flows: new Set<string>(),
+  };
+  if (displayName && !existing.displayName) {
+    existing.displayName = displayName;
+  }
+  existing.flows.add(flowName);
+  refs.set(storedName, existing);
+}
+
+function collectUploadRefs(
+  value: unknown,
+  prefix: string,
+  flowName: string,
+  refs: Map<string, FileReference>,
+): void {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      collectUploadRefs(entry, prefix, flowName, refs);
+    }
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+
+  const record = value as Record<string, unknown>;
+  const url = typeof record.url === "string" ? record.url : "";
+  if (url.startsWith(prefix)) {
+    markFileReference(
+      refs,
+      url.slice(prefix.length),
+      typeof record.fileName === "string" ? record.fileName.trim() : "",
+      flowName,
+    );
+  }
+
+  for (const [key, entry] of Object.entries(record)) {
+    if (key === "url") continue;
+    if (typeof entry === "string") {
+      if (entry.startsWith(prefix)) {
+        markFileReference(
+          refs,
+          entry.slice(prefix.length),
+          typeof record.fileName === "string" ? record.fileName.trim() : "",
+          flowName,
+        );
+      }
+      continue;
+    }
+    collectUploadRefs(entry, prefix, flowName, refs);
+  }
+}
+
+/** Lists every stored upload for one chatbot, including flow usage metadata. */
+export async function listBotUploads(botId: string): Promise<BotFile[]> {
+  const directory = path.join(process.cwd(), "public", "uploads", botId);
+
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: string }).code === "ENOENT"
+    ) {
+      return [];
+    }
+    throw error;
+  }
+
+  const prefix = `/uploads/${botId}/`;
+  const refs = new Map<string, FileReference>();
+  const flows = await db.flow
+    .findMany({
+      where: { botId },
+      select: {
+        name: true,
+        steps: { select: { config: true } },
+      },
+    })
+    .catch(() => []);
+  for (const flow of flows) {
+    for (const step of flow.steps) {
+      collectUploadRefs(step.config, prefix, flow.name, refs);
+    }
+  }
+
+  const files = await Promise.all(
+    entries
+      .filter((entry) => entry.isFile() && !entry.name.startsWith("."))
+      .map(async (entry): Promise<BotFile | null> => {
+        const info = await stat(path.join(directory, entry.name)).catch(
+          () => null,
+        );
+        if (!info?.isFile()) return null;
+        const reference = refs.get(entry.name);
+        return {
+          name: entry.name,
+          url: `/uploads/${botId}/${entry.name}`,
+          displayName: reference?.displayName || entry.name,
+          size: info.size,
+          mime: mimeFromFileName(entry.name),
+          kind: kindFromFileName(entry.name),
+          createdAt: info.mtime.toISOString(),
+          usedBy: reference ? [...reference.flows] : [],
+        };
+      }),
+  );
+
+  return files
+    .filter((file): file is BotFile => Boolean(file))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+const STORED_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
+
+/** Deletes one stored upload from `public/uploads/<botId>/`. */
+export async function deleteBotUpload(
+  botId: string,
+  fileName: string,
+): Promise<boolean> {
+  const name = fileName.trim();
+  if (!STORED_FILE_NAME.test(name) || path.basename(name) !== name) {
+    throw new UploadError("Invalid file name.", 400);
+  }
+  try {
+    await unlink(path.join(process.cwd(), "public", "uploads", botId, name));
+    return true;
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: string }).code === "ENOENT"
+    ) {
+      return false;
+    }
+    throw error;
+  }
 }

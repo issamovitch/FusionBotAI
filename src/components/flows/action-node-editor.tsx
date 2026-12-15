@@ -106,6 +106,7 @@ function UpdateContactNodeEditor({
             onCreateFlowVariable={picker.onCreateFlowVariable}
             onVariableCreated={picker.onVariableCreated}
             allowCreate={false}
+            allowedGroups={["contact_field", "custom_attribute"]}
           />
           <input
             value={entry.value}

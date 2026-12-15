@@ -58,6 +58,8 @@ type Props = {
   }) => void;
   /** Hide the + button (read-only pickers). */
   allowCreate?: boolean;
+  /** Restrict the groups shown in the select (defaults to every group). */
+  allowedGroups?: ReadonlyArray<VariableGroup>;
   disabled?: boolean;
   className?: string;
 };
@@ -88,6 +90,7 @@ export function VariablePicker({
   onCreateFlowVariable,
   onVariableCreated,
   allowCreate = true,
+  allowedGroups,
   disabled = false,
   className = "",
 }: Props) {
@@ -133,10 +136,15 @@ export function VariablePicker({
     flowVariables,
   });
 
-  const groups = GROUP_ORDER.map((group) => ({
-    group,
-    options: catalog.filter((option) => option.group === group),
-  })).filter((entry) => entry.options.length > 0);
+  const visibleGroups = allowedGroups
+    ? GROUP_ORDER.filter((group) => allowedGroups.includes(group))
+    : GROUP_ORDER;
+  const groups = visibleGroups
+    .map((group) => ({
+      group,
+      options: catalog.filter((option) => option.group === group),
+    }))
+    .filter((entry) => entry.options.length > 0);
 
   const known = catalog.some((option) => option.key === value);
 

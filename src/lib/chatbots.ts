@@ -56,6 +56,10 @@ export const CHATBOT_SELECT = {
   status: true,
   createdAt: true,
   agency: { select: { email: true } },
+  contacts: {
+    where: { channel: { not: "test" }, handoffAt: { not: null } },
+    select: { id: true },
+  },
   _count: {
     select: {
       leads: true,
@@ -77,6 +81,8 @@ export type ChatbotRow = {
   status: ChatbotStatus;
   userEmail: string | null;
   contacts: number;
+  /** Non-test contacts currently paused in handoff mode for this chatbot. */
+  handoffContacts: number;
   createdAt: string;
   avatarUrl: string | null;
   welcomeMessage: string;
@@ -124,6 +130,7 @@ export function toChatbotRow(bot: ChatbotRecord): ChatbotRow {
     status: bot.status,
     userEmail: bot.agency?.email ?? null,
     contacts: bot._count.contacts,
+    handoffContacts: bot.contacts.length,
     createdAt: bot.createdAt.toISOString(),
     avatarUrl: bot.avatarUrl ? `/api/widget/${bot.publicId}/logo` : null,
     welcomeMessage: bot.welcomeMessage,

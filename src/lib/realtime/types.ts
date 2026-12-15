@@ -41,6 +41,13 @@ export type RealtimeEvent =
       contactId: string;
       /** Role of the message that triggered the update, when there is one. */
       role?: RealtimeRole;
+    }
+  | {
+      type: "handoff";
+      botId: string;
+      contactId: string;
+      /** True while the conversation is paused for a human agent. */
+      active: boolean;
     };
 
 export type RealtimeTokenResponse = {

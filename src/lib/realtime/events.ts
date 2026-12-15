@@ -48,4 +48,26 @@ export async function broadcastContactsChanged({
   ]);
 }
 
+/** Handoff mode switched on or off for one conversation. */
+export async function broadcastHandoffChanged({
+  botId,
+  contactId,
+  active,
+}: {
+  botId: string;
+  contactId: string;
+  active: boolean;
+}): Promise<void> {
+  await publishRealtime([
+    {
+      channel: conversationChannel(contactId),
+      data: { type: "handoff", botId, contactId, active },
+    },
+    {
+      channel: botChannel(botId),
+      data: { type: "contacts", botId, contactId },
+    },
+  ]);
+}
+
 export type { RealtimeMessage };

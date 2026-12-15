@@ -130,7 +130,15 @@ export function ConnectionsPanel({ botId }: { botId: string }) {
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold text-zinc-900">Stripe</h3>
+          <span className="inline-flex items-center gap-2">
+            <span
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#635BFF] text-[15px] font-black leading-none text-white shadow-sm"
+              aria-hidden="true"
+            >
+              S
+            </span>
+            <h3 className="text-sm font-semibold text-zinc-900">Stripe</h3>
+          </span>
           {stripe.connected ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
               <IconCheck /> Connected {stripe.masked}

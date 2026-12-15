@@ -9,6 +9,7 @@
 import { z } from "zod";
 
 import { flowButtonSchema } from "@/lib/flows/message-payload";
+import { readRawButtons } from "@/lib/flows/node-config";
 
 const mediaUrl = z.string().max(2_000);
 const caption = z.string().max(1_000);
@@ -107,49 +108,96 @@ function asRecord(config: unknown): Record<string, unknown> {
     : {};
 }
 
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asFiniteNumber(value: unknown, fallback: number): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function readCardRecord(value: unknown): CardConfig {
+  const raw =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  return {
+    imageUrl: asText(raw.imageUrl),
+    title: asText(raw.title),
+    text: asText(raw.text),
+    buttons: readRawButtons(raw.buttons),
+  };
+}
+
 export function readMediaConfig(config: unknown): MediaNodeConfig {
-  const parsed = mediaNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? parsed.data
-    : { source: "url", url: "", caption: "", fileName: "" };
+  const raw = asRecord(config);
+  return {
+    source: raw.source === "upload" ? "upload" : "url",
+    url: asText(raw.url),
+    caption: asText(raw.caption),
+    fileName: asText(raw.fileName),
+  };
 }
 
 export function readLinkConfig(config: unknown): LinkNodeConfig {
-  const parsed = linkNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? parsed.data
-    : { text: "", url: "", title: "", description: "", imageUrl: "" };
+  const raw = asRecord(config);
+  return {
+    text: asText(raw.text),
+    url: asText(raw.url),
+    title: asText(raw.title),
+    description: asText(raw.description),
+    imageUrl: asText(raw.imageUrl),
+  };
 }
 
 export function readCardConfig(config: unknown): CardConfig {
-  const parsed = cardSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? (parsed.data as CardConfig)
-    : { imageUrl: "", title: "", text: "", buttons: [] };
+  return readCardRecord(asRecord(config));
 }
 
 export function readCarouselConfig(config: unknown): CarouselNodeConfig {
-  const parsed = carouselNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? { cards: parsed.data.cards as CardConfig[] }
-    : { cards: [] };
+  const raw = asRecord(config);
+  return {
+    cards: Array.isArray(raw.cards) ? raw.cards.map(readCardRecord) : [],
+  };
 }
 
 export function readListConfig(config: unknown): ListNodeConfig {
-  const parsed = listNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? (parsed.data as ListNodeConfig)
-    : { header: "", text: "", items: [] };
+  const raw = asRecord(config);
+  return {
+    header: asText(raw.header),
+    text: asText(raw.text),
+    items: Array.isArray(raw.items)
+      ? raw.items.map((entry) => {
+          const item =
+            entry && typeof entry === "object" && !Array.isArray(entry)
+              ? (entry as Record<string, unknown>)
+              : {};
+          return {
+            title: asText(item.title),
+            text: asText(item.text),
+            imageUrl: asText(item.imageUrl),
+          };
+        })
+      : [],
+  };
 }
 
 export function readEmbedConfig(config: unknown): EmbedNodeConfig {
-  const parsed = embedNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? parsed.data
-    : { mode: "url", url: "", html: "", height: 320 };
+  const raw = asRecord(config);
+  return {
+    mode: raw.mode === "html" ? "html" : "url",
+    url: asText(raw.url),
+    html: asText(raw.html),
+    height: asFiniteNumber(raw.height, 320),
+  };
 }
 
 export function readTypingDelayConfig(config: unknown): TypingDelayNodeConfig {
-  const parsed = typingDelayNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success ? parsed.data : { seconds: 1.5 };
+  const raw = asRecord(config);
+  return { seconds: asFiniteNumber(raw.seconds, 1.5) };
 }

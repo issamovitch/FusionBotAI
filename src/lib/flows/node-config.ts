@@ -43,27 +43,82 @@ function asRecord(config: unknown): Record<string, unknown> {
     : {};
 }
 
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * Builders need to display partially filled configs while the user is typing.
+ * The strict schemas above are only for Save/publish validation and runtime.
+ */
+export function readRawButtons(value: unknown): FlowButton[] {
+  if (!Array.isArray(value)) return [];
+  const result: FlowButton[] = [];
+
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const button = entry as Record<string, unknown>;
+    const rawAction =
+      button.action &&
+      typeof button.action === "object" &&
+      !Array.isArray(button.action)
+        ? (button.action as Record<string, unknown>)
+        : null;
+    const action: FlowButton["action"] =
+      rawAction?.type === "flow"
+        ? { type: "flow", flowId: asText(rawAction.flowId) }
+        : { type: "url", url: asText(rawAction?.url) };
+
+    const rawSave =
+      button.save &&
+      typeof button.save === "object" &&
+      !Array.isArray(button.save)
+        ? (button.save as Record<string, unknown>)
+        : null;
+    let save: FlowButton["save"];
+    if (rawSave?.target === "variable") {
+      save = {
+        target: "variable",
+        variable: asText(rawSave.variable),
+        value: asText(rawSave.value),
+      };
+    } else if (rawSave?.target === "contact_field") {
+      save = {
+        target: "contact_field",
+        field: asText(rawSave.field),
+        value: asText(rawSave.value),
+      };
+    }
+
+    result.push({
+      label: asText(button.label),
+      action,
+      ...(save ? { save } : {}),
+    });
+  }
+
+  return result;
+}
+
 export function readTextConfig(config: unknown): TextNodeConfig {
-  const parsed = textNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success ? parsed.data : { text: "" };
+  const raw = asRecord(config);
+  return { text: asText(raw.text) };
 }
 
 export function readButtonsConfig(config: unknown): ButtonsNodeConfig {
-  const parsed = buttonsNodeConfigSchema.safeParse(asRecord(config));
-  if (!parsed.success) return { text: "", buttons: [] };
+  const raw = asRecord(config);
   return {
-    text: parsed.data.text,
-    buttons: parsed.data.buttons as FlowButton[],
+    text: asText(raw.text),
+    buttons: readRawButtons(raw.buttons),
   };
 }
 
 export function readQuickRepliesConfig(
   config: unknown,
 ): QuickRepliesNodeConfig {
-  const parsed = quickRepliesNodeConfigSchema.safeParse(asRecord(config));
-  if (!parsed.success) return { text: "", replies: [] };
+  const raw = asRecord(config);
   return {
-    text: parsed.data.text,
-    replies: parsed.data.replies as FlowButton[],
+    text: asText(raw.text),
+    replies: readRawButtons(raw.replies),
   };
 }

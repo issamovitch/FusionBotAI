@@ -125,9 +125,12 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
   const outputsKey = outputs.join("|");
   const updateNodeInternals = useUpdateNodeInternals();
 
+  // The hook returns a fresh function each render; only notify React Flow when
+  // the node identity or its handles actually change.
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, outputsKey, updateNodeInternals]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, outputsKey]);
 
   function outputDotClass(output: string): string {
     if (!isCondition) return "!bg-zinc-400";

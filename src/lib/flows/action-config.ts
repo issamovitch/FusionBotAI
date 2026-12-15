@@ -72,43 +72,71 @@ function asRecord(config: unknown): Record<string, unknown> {
     : {};
 }
 
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asStringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
 export function readUpdateContactConfig(
   config: unknown,
 ): UpdateContactNodeConfig {
-  const parsed = updateContactNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? (parsed.data as UpdateContactNodeConfig)
-    : { values: [], addTags: [], removeTags: [] };
+  const raw = asRecord(config);
+  return {
+    values: Array.isArray(raw.values)
+      ? raw.values.map((entry) => {
+          const value =
+            entry && typeof entry === "object" && !Array.isArray(entry)
+              ? (entry as Record<string, unknown>)
+              : {};
+          return {
+            field: asText(value.field),
+            value: asText(value.value),
+          };
+        })
+      : [],
+    addTags: asStringList(raw.addTags),
+    removeTags: asStringList(raw.removeTags),
+  };
 }
 
 export function readSendEmailConfig(config: unknown): SendEmailNodeConfig {
-  const parsed = sendEmailNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? (parsed.data as SendEmailNodeConfig)
-    : { to: "owner", customEmail: "", subject: "", body: "" };
+  const raw = asRecord(config);
+  return {
+    to:
+      raw.to === "contact" || raw.to === "custom" ? raw.to : "owner",
+    customEmail: asText(raw.customEmail),
+    subject: asText(raw.subject),
+    body: asText(raw.body),
+  };
 }
 
 export function readHandoffConfig(config: unknown): HandoffNodeConfig {
-  const parsed = handoffNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? (parsed.data as HandoffNodeConfig)
-    : { message: "", notifyOwner: true };
+  const raw = asRecord(config);
+  return {
+    message: asText(raw.message),
+    notifyOwner:
+      typeof raw.notifyOwner === "boolean" ? raw.notifyOwner : true,
+  };
 }
 
 export function readStripeCheckoutConfig(
   config: unknown,
 ): StripeCheckoutNodeConfig {
-  const parsed = stripeCheckoutNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? (parsed.data as StripeCheckoutNodeConfig)
-    : {
-        priceId: "",
-        priceLabel: "",
-        message: "",
-        buttonLabel: "Pay now",
-        successUrl: "",
-        cancelUrl: "",
-      };
+  const raw = asRecord(config);
+  return {
+    priceId: asText(raw.priceId),
+    priceLabel: asText(raw.priceLabel),
+    message: asText(raw.message),
+    buttonLabel:
+      typeof raw.buttonLabel === "string" ? raw.buttonLabel : "Pay now",
+    successUrl: asText(raw.successUrl),
+    cancelUrl: asText(raw.cancelUrl),
+  };
 }
 
 export function formatEurAmount(amount: number | null): string {

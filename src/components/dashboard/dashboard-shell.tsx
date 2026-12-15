@@ -25,6 +25,7 @@ type NavItem = {
   label: string;
   icon: ReactNode;
   exact?: boolean;
+  badge?: number;
 };
 
 function initials(email: string): string {
@@ -246,12 +247,15 @@ function IconExternal() {
 export function DashboardShell({
   user,
   children,
+  initialHandoffCount = 0,
 }: {
   user: ShellUser;
   children: ReactNode;
+  initialHandoffCount?: number;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [handoffCount, setHandoffCount] = useState(initialHandoffCount);
 
   // Lock background scrolling while the drawer is open.
   useEffect(() => {
@@ -263,12 +267,65 @@ export function DashboardShell({
     };
   }, [open]);
 
+  // Keep the Chatbots handoff badge in sync with handoffs/hand-backs made in
+  // other tabs or by visitors while this page stays open.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function refreshHandoffCount() {
+      try {
+        const response = await fetch("/api/handoff-count", {
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const data = (await response.json().catch(() => ({}))) as {
+          count?: number;
+        };
+        if (!cancelled && typeof data.count === "number") {
+          setHandoffCount(data.count);
+        }
+      } catch {
+        /* keep the last known count */
+      }
+    }
+
+    const onHandoffChanged = () => {
+      void refreshHandoffCount();
+    };
+    const onFocus = () => {
+      void refreshHandoffCount();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshHandoffCount();
+      }
+    };
+
+    void refreshHandoffCount();
+    const timer = window.setInterval(refreshHandoffCount, 12_000);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("fusionbot:handoff-changed", onHandoffChanged);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener(
+        "fusionbot:handoff-changed",
+        onHandoffChanged,
+      );
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [pathname]);
+
   const workspace: NavItem[] = [
     { href: "/dashboard", label: "Overview", icon: <IconGrid />, exact: true },
     {
       href: "/dashboard/chatbots",
       label: "Chatbots",
       icon: <IconChat />,
+      badge: handoffCount,
     },
     ...(user.role === "agency"
       ? [
@@ -362,6 +419,19 @@ export function DashboardShell({
                       >
                         {item.icon}
                         <span className="truncate">{item.label}</span>
+                        {item.badge && item.badge > 0 ? (
+                          <span
+                            className="ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow-sm"
+                            title={`${item.badge} contact${
+                              item.badge === 1 ? "" : "s"
+                            } in handoff mode`}
+                            aria-label={`${item.badge} contact${
+                              item.badge === 1 ? "" : "s"
+                            } in handoff mode`}
+                          >
+                            {item.badge > 99 ? "99+" : item.badge}
+                          </span>
+                        ) : null}
                       </Link>
                     </li>
                   );

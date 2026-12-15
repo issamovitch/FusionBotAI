@@ -218,8 +218,25 @@ export function ChatbotTable({
                     >
                       <RobotAvatar avatarUrl={chatbot.avatarUrl} />
                       <span className="min-w-0">
-                        <span className="block max-w-[220px] truncate font-medium text-zinc-900">
-                          {chatbot.name}
+                        <span className="flex items-center gap-2">
+                          <span className="block max-w-[220px] truncate font-medium text-zinc-900">
+                            {chatbot.name}
+                          </span>
+                          {chatbot.handoffContacts > 0 ? (
+                            <span
+                              className="inline-flex min-w-[20px] shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow-sm"
+                              title={`${chatbot.handoffContacts} contact${
+                                chatbot.handoffContacts === 1 ? "" : "s"
+                              } in handoff mode`}
+                              aria-label={`${chatbot.handoffContacts} contact${
+                                chatbot.handoffContacts === 1 ? "" : "s"
+                              } in handoff mode`}
+                            >
+                              {chatbot.handoffContacts > 99
+                                ? "99+"
+                                : chatbot.handoffContacts}
+                            </span>
+                          ) : null}
                         </span>
                         {chatbot.description && (
                           <span className="mt-0.5 block max-w-[260px] truncate text-xs text-zinc-400">

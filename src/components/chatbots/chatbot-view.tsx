@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ContactsTable } from "@/components/chatbots/contacts-table";
 import { ConnectionsPanel } from "@/components/chatbots/connections-panel";
+import { FilesManager } from "@/components/chatbots/files-manager";
 import { ShareDialog } from "@/components/chatbots/share-dialog";
 import { FlowsPanel } from "@/components/flows/flows-panel";
 import { VariablesPanel } from "@/components/flows/variables-panel";
@@ -22,6 +23,7 @@ import {
 } from "@/components/ui/icons";
 import type { ChatbotRow, ChatbotStatus } from "@/lib/chatbots";
 import type { ContactRow } from "@/lib/contacts";
+import type { BotFile } from "@/lib/flows/files";
 import type {
   FlowBuilderVariables,
   FlowDetailContext,
@@ -171,12 +173,14 @@ export function ChatbotView({
   chatbot,
   initialTab = "Configurations",
   contacts = [],
+  files = [],
   initialFlows,
   initialFlow,
 }: {
   chatbot: ChatbotRow;
   initialTab?: (typeof TABS)[number];
   contacts?: ContactRow[];
+  files?: BotFile[];
   initialFlows?: FlowSummary[];
   initialFlow?: {
     flowId: string;
@@ -326,6 +330,8 @@ export function ChatbotView({
       />
     ) : activeTab === "Variables" ? (
       <VariablesPanel botId={bot.id} />
+    ) : activeTab === "Files" ? (
+      <FilesManager botId={bot.id} initialFiles={files} />
     ) : activeTab === "Connections" ? (
       <ConnectionsPanel botId={bot.id} />
     ) : (

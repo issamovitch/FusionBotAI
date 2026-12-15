@@ -157,6 +157,10 @@ export function ContactDetail({
     replyInputRef.current?.focus();
   }, [sending]);
 
+  useEffect(() => {
+    window.dispatchEvent(new Event("fusionbot:handoff-changed"));
+  }, [handedOff]);
+
   function addMessage(message: Message) {
     setThread((current) => {
       const index = current.findIndex((entry) => entry.id === message.id);
@@ -209,6 +213,7 @@ export function ContactDetail({
         }
         return;
       }
+      if (event.type !== "message") return;
       if (event.contactId !== contact.id) return;
       if (event.message.role === "user") playMessageSound();
       const incoming = event.message;
@@ -415,8 +420,15 @@ export function ContactDetail({
             className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-zinc-300"
           />
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">
-              Contact: {displayName}
+            <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">
+              <span>Contact: {displayName}</span>
+              {handedOff ? (
+                <span
+                  className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-red-500 ring-2 ring-red-100"
+                  title="Contact is in handoff mode"
+                  aria-label="Contact is in handoff mode"
+                />
+              ) : null}
             </h1>
             <p className="mt-0.5 text-sm text-zinc-500">
               {chatbot.name} · {contact.channel}

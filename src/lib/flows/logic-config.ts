@@ -107,34 +107,103 @@ function asRecord(config: unknown): Record<string, unknown> {
     : {};
 }
 
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asFiniteNumber(value: unknown, fallback: number): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
 export function readSetVariableConfig(config: unknown): SetVariableNodeConfig {
-  const parsed = setVariableNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? parsed.data
-    : { variable: "", mode: "value", value: "", source: "" };
+  const raw = asRecord(config);
+  return {
+    variable: asText(raw.variable),
+    mode: SET_VARIABLE_MODES.includes(
+      raw.mode as (typeof SET_VARIABLE_MODES)[number],
+    )
+      ? (raw.mode as SetVariableNodeConfig["mode"])
+      : "value",
+    value: asText(raw.value),
+    source: asText(raw.source),
+  };
 }
 
 export function readAiNodeConfig(config: unknown): AiNodeConfig {
-  const parsed = aiNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? (parsed.data as AiNodeConfig)
-    : { mode: "text", prompt: "", variable: "", fields: [], includeHistory: true };
+  const raw = asRecord(config);
+  const rawFields = Array.isArray(raw.fields) ? raw.fields : [];
+  const fields: AiNodeField[] = rawFields.map((entry) => {
+    const field =
+      entry && typeof entry === "object" && !Array.isArray(entry)
+        ? (entry as Record<string, unknown>)
+        : {};
+    return {
+      key: asText(field.key),
+      name: asText(field.name),
+      description: asText(field.description),
+      variable: asText(field.variable),
+      type: AI_FIELD_TYPES.includes(field.type as AiFieldType)
+        ? (field.type as AiFieldType)
+        : "text",
+      choices: Array.isArray(field.choices)
+        ? field.choices.filter(
+            (choice): choice is string => typeof choice === "string",
+          )
+        : [],
+    };
+  });
+
+  return {
+    mode: raw.mode === "fields" ? "fields" : "text",
+    prompt: asText(raw.prompt),
+    variable: asText(raw.variable),
+    fields,
+    includeHistory:
+      typeof raw.includeHistory === "boolean" ? raw.includeHistory : true,
+  };
 }
 
 export function readApiRequestConfig(config: unknown): ApiRequestNodeConfig {
-  const parsed = apiRequestNodeConfigSchema.safeParse(asRecord(config));
-  return parsed.success
-    ? (parsed.data as ApiRequestNodeConfig)
-    : {
-        method: "GET",
-        url: "",
-        headers: [],
-        bodyType: "none",
-        body: "",
-        timeoutSeconds: 10,
-        responseVariable: "",
-        mappings: [],
-      };
+  const raw = asRecord(config);
+  const headers: ApiHeader[] = Array.isArray(raw.headers)
+    ? raw.headers.map((entry) => {
+        const header =
+          entry && typeof entry === "object" && !Array.isArray(entry)
+            ? (entry as Record<string, unknown>)
+            : {};
+        return { key: asText(header.key), value: asText(header.value) };
+      })
+    : [];
+  const mappings: ApiMapping[] = Array.isArray(raw.mappings)
+    ? raw.mappings.map((entry) => {
+        const mapping =
+          entry && typeof entry === "object" && !Array.isArray(entry)
+            ? (entry as Record<string, unknown>)
+            : {};
+        return {
+          source: asText(mapping.source),
+          variable: asText(mapping.variable),
+        };
+      })
+    : [];
+
+  return {
+    method: API_METHODS.includes(raw.method as ApiMethod)
+      ? (raw.method as ApiMethod)
+      : "GET",
+    url: asText(raw.url),
+    headers,
+    bodyType: raw.bodyType === "json" || raw.bodyType === "text" ? raw.bodyType : "none",
+    body: asText(raw.body),
+    timeoutSeconds: asFiniteNumber(raw.timeoutSeconds, 10),
+    responseVariable: asText(raw.responseVariable),
+    mappings,
+  };
 }
 
 /** Interpolates then evaluates a small arithmetic expression. */

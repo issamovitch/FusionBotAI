@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { apiUser, jsonError } from "@/lib/auth-guard";
 import { findOwnedBot } from "@/lib/chatbots";
 import { db } from "@/lib/db";
-import { broadcastContactsChanged } from "@/lib/realtime/events";
+import { broadcastHandoffChanged } from "@/lib/realtime/events";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,11 @@ export async function DELETE(_request: Request, { params }: Params) {
     where: { id: contact.id },
     data: { handoffAt: null },
   });
-  await broadcastContactsChanged({ botId, contactId: contact.id });
+  await broadcastHandoffChanged({
+    botId,
+    contactId: contact.id,
+    active: false,
+  });
 
   return NextResponse.json({ ok: true, handoffAt: null });
 }

@@ -186,6 +186,18 @@ export function ContactsTable({
                             {contact.email}
                           </span>
                         )}
+                        {contact.tags.length > 0 && (
+                          <span className="mt-1 flex max-w-[260px] flex-wrap gap-1">
+                            {contact.tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium leading-none text-zinc-600 ring-1 ring-zinc-200"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </span>
+                        )}
                       </span>
                     </Link>
                   </td>
