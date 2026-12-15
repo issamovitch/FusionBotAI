@@ -23,6 +23,7 @@ export default async function ContactPage(
       avatarUrl: true,
       color: true,
       publicId: true,
+      welcomeMessage: true,
     },
   });
   if (!bot) notFound();
@@ -50,6 +51,39 @@ export default async function ContactPage(
     },
   });
 
+  const storedMessages = messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    payload: parseMessagePayload(message.payload),
+    senderName: message.senderName,
+    createdAt: message.createdAt.toISOString(),
+    tokensIn: message.tokensIn,
+    tokensOut: message.tokensOut,
+    aiModel: message.aiModel,
+    live: false,
+  }));
+  const welcomeMessage = bot.welcomeMessage.trim();
+  const thread =
+    storedMessages.length > 0
+      ? storedMessages
+      : welcomeMessage
+        ? [
+            {
+              id: "welcome",
+              role: "assistant" as const,
+              content: welcomeMessage,
+              payload: null,
+              senderName: null,
+              createdAt: contact.firstSeen.toISOString(),
+              tokensIn: 0,
+              tokensOut: 0,
+              aiModel: null,
+              live: false,
+            },
+          ]
+        : [];
+
   return (
     <ContactDetail
       chatbot={{
@@ -58,20 +92,10 @@ export default async function ContactPage(
         name: bot.name,
         avatarUrl: bot.avatarUrl ? `/api/widget/${bot.publicId}/logo` : null,
         color: bot.color,
+        welcomeMessage,
       }}
       contact={toContactRow(contact)}
-      messages={messages.map((message) => ({
-        id: message.id,
-        role: message.role,
-        content: message.content,
-        payload: parseMessagePayload(message.payload),
-        senderName: message.senderName,
-        createdAt: message.createdAt.toISOString(),
-        tokensIn: message.tokensIn,
-        tokensOut: message.tokensOut,
-        aiModel: message.aiModel,
-        live: false,
-      }))}
+      messages={thread}
     />
   );
 }

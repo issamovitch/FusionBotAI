@@ -80,6 +80,7 @@ export function ContactDetail({
     name: string;
     avatarUrl: string | null;
     color: string;
+    welcomeMessage: string;
   };
   contact: ContactRow;
   messages: Message[];
@@ -208,7 +209,25 @@ export function ContactDetail({
     )}&contactId=${encodeURIComponent(contact.id)}`,
     onEvent: (event) => {
       if (event.type === "conversation_deleted") {
-        if (event.contactId === contact.id) setThread([]);
+        if (event.contactId === contact.id) {
+          const welcome = chatbot.welcomeMessage.trim();
+          setThread(
+            welcome
+              ? [
+                  {
+                    id: "welcome",
+                    role: "assistant",
+                    content: welcome,
+                    senderName: null,
+                    createdAt: new Date().toISOString(),
+                    tokensIn: 0,
+                    tokensOut: 0,
+                    live: true,
+                  },
+                ]
+              : [],
+          );
+        }
         return;
       }
       if (event.type === "contacts") {
