@@ -207,6 +207,10 @@ export function ContactDetail({
       chatbot.id,
     )}&contactId=${encodeURIComponent(contact.id)}`,
     onEvent: (event) => {
+      if (event.type === "conversation_deleted") {
+        if (event.contactId === contact.id) setThread([]);
+        return;
+      }
       if (event.type === "contacts") {
         if (event.contactId === contact.id && !event.role) {
           void refreshContact();

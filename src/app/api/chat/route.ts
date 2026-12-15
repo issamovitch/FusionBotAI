@@ -9,7 +9,11 @@ import { runTypedMessage } from "@/lib/flows/chat-runtime";
 import type { ChatTurnMessage } from "@/lib/flows/chat-runtime";
 import { persistFlowMessages } from "@/lib/flows/messages";
 import { textPayload } from "@/lib/flows/message-payload";
-import { broadcastContactsChanged, broadcastMessage } from "@/lib/realtime/events";
+import {
+  broadcastContactsChanged,
+  broadcastConversationDeleted,
+  broadcastMessage,
+} from "@/lib/realtime/events";
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { rateLimit, sweepRateLimits } from "@/lib/rate-limit";
 import {
@@ -508,7 +512,10 @@ export async function DELETE(request: Request) {
     where: { id: contact.id },
     data: { lastSeen: new Date() },
   });
-  await broadcastContactsChanged({ botId: bot.id, contactId: contact.id });
+  await broadcastConversationDeleted({
+    botId: bot.id,
+    contactId: contact.id,
+  });
 
   return json({ ok: true });
 }

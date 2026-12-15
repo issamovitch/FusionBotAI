@@ -70,4 +70,24 @@ export async function broadcastHandoffChanged({
   ]);
 }
 
+/** A visitor deleted their conversation; dashboards should clear the thread. */
+export async function broadcastConversationDeleted({
+  botId,
+  contactId,
+}: {
+  botId: string;
+  contactId: string;
+}): Promise<void> {
+  await publishRealtime([
+    {
+      channel: conversationChannel(contactId),
+      data: { type: "conversation_deleted", botId, contactId },
+    },
+    {
+      channel: botChannel(botId),
+      data: { type: "contacts", botId, contactId },
+    },
+  ]);
+}
+
 export type { RealtimeMessage };

@@ -48,6 +48,11 @@ export type RealtimeEvent =
       contactId: string;
       /** True while the conversation is paused for a human agent. */
       active: boolean;
+    }
+  | {
+      type: "conversation_deleted";
+      botId: string;
+      contactId: string;
     };
 
 export type RealtimeTokenResponse = {
