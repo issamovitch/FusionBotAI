@@ -501,7 +501,12 @@ from a bot's **Flows** and **Variables** tabs.
 
 ### Media, uploads and link previews
 
-- Media nodes accept an http(s) URL or an uploaded file.
+- Media nodes accept an http(s) URL or an uploaded file. GIF nodes use the
+  Giphy Search API picker instead: the panel shows default search results
+  immediately, searches Giphy as you type/submit, and stores the chosen GIF
+  URL; GIF upload is not offered. Searches go through the server-side proxy
+  `GET /api/chatbots/:id/giphy` using `GIPHY_API_KEY` (Giphy's public beta key
+  is used locally when the variable is empty).
 - Uploads go to `public/uploads/<botId>/` with generated names, a size cap and
   a strict type allow list (HTML/SVG/JS are rejected; image magic bytes are
   checked). `GET /uploads/<botId>/<file>` streams them with `nosniff`, because

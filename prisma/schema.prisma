@@ -336,6 +336,9 @@ model Flow {
   triggerParameters  Json             @default("[]")
   /// Step the Start node points to (the first node of the run).
   entryKey           String?
+  /// Canvas coordinates of the Start (trigger) node.
+  startX             Float?
+  startY             Float?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
@@ -357,6 +360,9 @@ model FlowDraft {
   triggerDescription String          @default("")
   triggerParameters  Json            @default("[]")
   entryKey           String?
+  /// Canvas coordinates of the Start (trigger) node.
+  startX             Float?
+  startY             Float?
   /// Full step snapshots: [{ key, type, position, x, y, config, nextKey, branches }].
   steps              Json            @default("[]")
   createdAt          DateTime        @default(now())

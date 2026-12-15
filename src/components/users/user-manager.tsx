@@ -6,6 +6,7 @@ import { planLabel } from "@/lib/plans";
 import { ROLE_BADGES, ROLE_LABELS } from "@/lib/roles";
 import type { SessionRole } from "@/lib/session-token";
 import type { AdminUserRow } from "@/lib/users";
+import { deleteButtonClass } from "@/components/flows/ui";
 import { Modal } from "@/components/ui/modal";
 import { FormDialog } from "@/components/ui/form-dialog";
 import {
@@ -232,7 +233,7 @@ export function UserManager({ initialUsers, currentUserId }: Props) {
                               ? "You cannot delete your own account."
                               : `Delete ${user.email}`
                           }
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:border-zinc-200 disabled:text-zinc-300"
+                          className={deleteButtonClass}
                         >
                           <IconTrash />
                           Delete

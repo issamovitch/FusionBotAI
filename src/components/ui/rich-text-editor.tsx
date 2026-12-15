@@ -1,6 +1,11 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import {
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type ReactNode,
+} from "react";
 
 /** Strip tags to count visible characters, matching the on-screen text. */
 function countText(html: string): number {
@@ -64,6 +69,15 @@ export function RichTextEditor({
     lastGood.current = editor.innerHTML;
     setLength(text.length);
     onChange?.(editor.innerHTML);
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
+    const text = event.clipboardData.getData("text/plain");
+    if (!text) return;
+    event.preventDefault();
+    document.execCommand("insertText", false, text);
+    saveSelection();
+    syncLength();
   }
 
   function exec(command: string, value?: string) {
@@ -265,6 +279,7 @@ export function RichTextEditor({
           aria-multiline="true"
           aria-label="System instructions"
           onInput={syncLength}
+          onPaste={handlePaste}
           onKeyUp={saveSelection}
           onMouseUp={saveSelection}
           onBlur={saveSelection}

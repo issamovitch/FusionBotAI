@@ -93,16 +93,16 @@ export const CONDITION_OPERATORS = [
 export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
 
 export const CONDITION_OPERATOR_LABELS: Record<ConditionOperator, string> = {
-  equals: "equals",
-  not_equals: "does not equal",
-  contains: "contains",
-  not_contains: "does not contain",
-  starts_with: "starts with",
-  ends_with: "ends with",
-  greater_than: "greater than",
-  less_than: "less than",
-  is_empty: "is empty",
-  is_not_empty: "is not empty",
+  equals: "= equals",
+  not_equals: "≠ does not equal",
+  contains: "⊃ contains",
+  not_contains: "⊅ does not contain",
+  starts_with: "^ starts with",
+  ends_with: "$ ends with",
+  greater_than: "> greater than",
+  less_than: "< less than",
+  is_empty: "∅ is empty",
+  is_not_empty: "≠∅ is not empty",
 };
 
 /** Operators that compare against a value or another variable. */
@@ -166,6 +166,9 @@ export type FlowSaveInput = FlowSettings &
   FlowTriggerSettings & {
     /** Node the Start node connects to. Null only while the flow is empty. */
     entryKey: string | null;
+    /** Canvas coordinates of the Start (trigger) node. */
+    startX: number;
+    startY: number;
     steps: FlowStepSnapshot[];
   };
 
@@ -206,6 +209,13 @@ export type FlowTriggerPeer = {
 export type FlowNamePeer = {
   id: string;
   name: string;
+};
+
+/** Variable catalogue needed by the flow builder variable pickers. */
+export type FlowBuilderVariables = {
+  attributes: Array<{ key: string; name: string }>;
+  botVariables: Array<{ key: string; name: string }>;
+  flowVariableKeys: string[];
 };
 
 /** Everything the builder needs to load and validate one flow. */

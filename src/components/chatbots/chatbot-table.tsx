@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { ChatbotDialog, type AgencyOption } from "@/components/chatbots/chatbot-form";
+import { deleteButtonClass } from "@/components/flows/ui";
 import { Modal } from "@/components/ui/modal";
 import {
   IconAlert,
@@ -260,7 +261,7 @@ export function ChatbotTable({
                       <button
                         type="button"
                         onClick={() => setDeleting(chatbot)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                        className={deleteButtonClass}
                       >
                         <IconTrash />
                         Delete

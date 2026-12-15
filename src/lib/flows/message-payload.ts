@@ -10,25 +10,28 @@ import { z } from "zod";
 import type { FlowButton } from "@/lib/flows/types";
 
 export const flowButtonActionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("url"), url: z.string().trim().max(2_000) }),
-  z.object({ type: z.literal("flow"), flowId: z.string().trim().max(64) }),
+  z.object({ type: z.literal("url"), url: z.string().max(2_000) }),
+  z.object({ type: z.literal("flow"), flowId: z.string().max(64) }),
 ]);
 
 export const flowClickSaveSchema = z.discriminatedUnion("target", [
   z.object({
     target: z.literal("variable"),
-    variable: z.string().trim().max(40),
-    value: z.string().trim().max(500),
+    variable: z.string().max(40),
+    value: z.string().max(500),
   }),
   z.object({
     target: z.literal("contact_field"),
-    field: z.string().trim().max(40),
-    value: z.string().trim().max(500),
+    field: z.string().max(40),
+    value: z.string().max(500),
   }),
 ]);
 
 export const flowButtonSchema = z.object({
-  label: z.string().trim().min(1).max(80),
+  label: z
+    .string()
+    .max(80)
+    .refine((value) => value.trim().length > 0, "Enter a button label."),
   action: flowButtonActionSchema,
   save: flowClickSaveSchema.optional(),
 });

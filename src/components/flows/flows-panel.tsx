@@ -1,23 +1,31 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import {
   IconAlert,
   IconPencil,
   IconPlay,
   IconPlus,
+  IconRefresh,
   IconTrash,
 } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
 import {
   dangerButtonClass,
+  deleteButtonClass,
   primaryButtonClass,
   smallButtonClass,
 } from "@/components/flows/ui";
 import { triggerSummary } from "@/lib/flows/display";
-import type { FlowSummary } from "@/lib/flows/types";
+import type {
+  FlowBuilderVariables,
+  FlowDetailContext,
+  FlowSummary,
+} from "@/lib/flows/types";
 
 const FlowBuilder = dynamic(
   () =>
@@ -65,15 +73,29 @@ type DeleteTarget = FlowSummary;
 export function FlowsPanel({
   botId,
   onBuilderDirty,
+  initialFlows,
+  initialBuilder,
 }: {
   botId: string;
   /** Told when the open builder has unsaved edits (tab-switch guard). */
   onBuilderDirty?: (dirty: boolean) => void;
+  /** Server-rendered flows, so the list appears with the page immediately. */
+  initialFlows?: FlowSummary[];
+  /** Server-loaded flow context for the dedicated flow builder page. */
+  initialBuilder?: {
+    flowId: string;
+    context: FlowDetailContext;
+    variables: FlowBuilderVariables;
+  };
 }) {
-  const [flows, setFlows] = useState<FlowSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const [flows, setFlows] = useState<FlowSummary[]>(initialFlows ?? []);
+  const [loading, setLoading] = useState(initialFlows === undefined);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newFlowName, setNewFlowName] = useState("");
+  const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -81,8 +103,9 @@ export function FlowsPanel({
   const [deleteUsedBy, setDeleteUsedBy] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  async function refresh() {
+    if (refreshing) return;
+    setRefreshing(true);
     setError(null);
     try {
       setFlows(await fetchFlows(botId));
@@ -93,11 +116,14 @@ export function FlowsPanel({
           : "Could not load the flows.",
       );
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
-  }, [botId]);
+  }
 
   useEffect(() => {
+    if (initialBuilder) return;
+    if (initialFlows !== undefined) return;
+
     let cancelled = false;
 
     fetchFlows(botId)
@@ -121,29 +147,43 @@ export function FlowsPanel({
     return () => {
       cancelled = true;
     };
-  }, [botId]);
+  }, [botId, initialFlows, initialBuilder]);
 
-  async function create() {
-    if (creating) return;
+  function flowHref(flowId: string) {
+    return `/dashboard/chatbots/${botId}/flows/${flowId}`;
+  }
+
+  function openCreate() {
+    setNewFlowName("");
+    setCreateError(null);
+    setCreateOpen(true);
+  }
+
+  async function create(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = newFlowName.trim();
+    if (!name || creating) return;
+
     setCreating(true);
-    setError(null);
+    setCreateError(null);
     try {
       const response = await fetch(`/api/chatbots/${botId}/flows`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "New flow" }),
+        body: JSON.stringify({ name }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         flow?: { id: string };
         error?: string;
       };
       if (!response.ok || !data.flow) {
-        setError(data.error || "Could not create the flow.");
+        setCreateError(data.error || "Could not create the flow.");
         return;
       }
-      setOpenId(data.flow.id);
+      setCreateOpen(false);
+      router.push(flowHref(data.flow.id));
     } catch {
-      setError("Network error while creating the flow.");
+      setCreateError("Network error while creating the flow.");
     } finally {
       setCreating(false);
     }
@@ -182,7 +222,7 @@ export function FlowsPanel({
       }
 
       setDeleteTarget(null);
-      await load();
+      await refresh();
     } catch {
       setDeleteError("Network error while deleting the flow.");
     } finally {
@@ -190,39 +230,39 @@ export function FlowsPanel({
     }
   }
 
-  if (openId) {
+  if (initialBuilder) {
     return (
       <FlowBuilder
+        key={initialBuilder.flowId}
         botId={botId}
-        flowId={openId}
+        flowId={initialBuilder.flowId}
+        initialContext={initialBuilder.context}
+        initialVariables={initialBuilder.variables}
         onDirtyChange={onBuilderDirty}
-        onClose={() => {
-          setOpenId(null);
-          void load();
-        }}
+        onClose={() => router.push(`/dashboard/chatbots/${botId}/flows`)}
       />
     );
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-zinc-900">Flows</h2>
-          <p className="mt-1 max-w-2xl text-xs leading-5 text-zinc-500">
-            Chains of nodes the AI can run from a trigger, a button or another
-            flow. Builder changes autosave to a draft; Publish makes the draft
-            live.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={refreshing}
+          className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-70"
+        >
+          <IconRefresh />
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
         <button
           type="button"
           className={primaryButtonClass}
-          onClick={() => void create()}
-          disabled={creating}
+          onClick={openCreate}
         >
           <IconPlus />
-          {creating ? "Creating…" : "New flow"}
+          New flow
         </button>
       </div>
 
@@ -250,91 +290,184 @@ export function FlowsPanel({
           <button
             type="button"
             className={`${primaryButtonClass} mt-3`}
-            onClick={() => void create()}
-            disabled={creating}
+            onClick={openCreate}
           >
             <IconPlus />
             Create the first flow
           </button>
         </div>
       ) : (
-        <ul className="space-y-2">
-          {flows.map((flow) => (
-            <li
-              key={flow.id}
-              className="rounded-xl border border-zinc-200 bg-white p-3 shadow-sm transition hover:border-brand-200"
-            >
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setOpenId(flow.id)}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        <div className="overflow-x-auto rounded-xl border border-zinc-200">
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-zinc-200 bg-zinc-50/80 text-xs uppercase tracking-wide text-zinc-500">
+                <th className="w-[26%] px-5 py-3.5 font-medium">Name</th>
+                <th className="px-5 py-3.5 font-medium">Trigger</th>
+                <th className="px-5 py-3.5 font-medium">Nodes</th>
+                <th className="px-5 py-3.5 font-medium">Status</th>
+                <th className="px-5 py-3.5 font-medium">Last edited</th>
+                <th className="px-5 py-3.5 text-right font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100">
+              {flows.map((flow) => (
+                <tr
+                  key={flow.id}
+                  className="transition hover:bg-zinc-50/70"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
-                    <IconPlay />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-1.5">
-                      {flow.hasDraft ? (
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full bg-red-500"
-                          title="Unpublished changes"
-                          aria-label="Unpublished changes"
-                        />
-                      ) : null}
-                      <span className="block truncate text-sm font-semibold text-zinc-900">
-                        {flow.name}
+                  <td className="w-[26%] p-0">
+                    <Link
+                      href={flowHref(flow.id)}
+                      className="flex w-full items-center gap-3 px-5 py-3.5 text-left no-underline transition hover:bg-zinc-100"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+                        <IconPlay />
                       </span>
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-1.5">
+                          {flow.hasDraft ? (
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full bg-red-500"
+                              title="Unpublished changes"
+                              aria-label="Unpublished changes"
+                            />
+                          ) : null}
+                          <span className="block max-w-[260px] truncate font-medium text-zinc-900">
+                            {flow.name}
+                          </span>
+                        </span>
+                      </span>
+                    </Link>
+                  </td>
+
+                  <td className="px-5 py-3.5">
+                    <span
+                      className="inline-block max-w-[260px] truncate rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600"
+                      title={triggerSummary(flow)}
+                    >
+                      {triggerSummary(flow)}
                     </span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                      <span
-                        className="max-w-[320px] truncate rounded-full bg-zinc-100 px-1.5 py-0.5 font-medium text-zinc-600"
-                        title={triggerSummary(flow)}
+                  </td>
+
+                  <td className="whitespace-nowrap px-5 py-3.5 text-zinc-600">
+                    {flow.stepCount}{" "}
+                    {flow.stepCount === 1 ? "node" : "nodes"}
+                  </td>
+
+                  <td className="px-5 py-3.5">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
+                        flow.active
+                          ? "bg-emerald-100 text-emerald-700 ring-emerald-200"
+                          : "bg-zinc-100 text-zinc-500 ring-zinc-200"
+                      }`}
+                    >
+                      {flow.active ? "Active" : "Inactive"}
+                    </span>
+                  </td>
+
+                  <td
+                    className="whitespace-nowrap px-5 py-3.5 text-zinc-500"
+                    title={new Date(flow.updatedAt).toLocaleString()}
+                  >
+                    {relativeTime(flow.updatedAt)}
+                  </td>
+
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center justify-end gap-1">
+                      <Link
+                        href={flowHref(flow.id)}
+                        className={`${smallButtonClass} no-underline`}
                       >
-                        {triggerSummary(flow)}
-                      </span>
-                      <span>
-                        {flow.stepCount}{" "}
-                        {flow.stepCount === 1 ? "node" : "nodes"}
-                      </span>
-                      <span>· edited {relativeTime(flow.updatedAt)}</span>
-                    </span>
-                  </span>
-                </button>
-
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
-                    flow.active
-                      ? "bg-emerald-100 text-emerald-700 ring-emerald-200"
-                      : "bg-zinc-100 text-zinc-500 ring-zinc-200"
-                  }`}
-                >
-                  {flow.active ? "Active" : "Inactive"}
-                </span>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    onClick={() => setOpenId(flow.id)}
-                  >
-                    <IconPencil />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    onClick={() => openDelete(flow)}
-                  >
-                    <IconTrash />
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
+                        <IconPencil />
+                        Edit
+                      </Link>
+                      <button
+                        type="button"
+                        className={deleteButtonClass}
+                        onClick={() => openDelete(flow)}
+                      >
+                        <IconTrash />
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
+
+      {createOpen ? (
+        <Modal
+          onClose={() => {
+            if (creating) return;
+            setCreateOpen(false);
+            setCreateError(null);
+          }}
+          labelledBy="create-flow-title"
+          widthClass="max-w-md"
+        >
+          <form onSubmit={create} className="p-5">
+            <h4
+              id="create-flow-title"
+              className="text-sm font-semibold text-zinc-900"
+            >
+              New flow
+            </h4>
+            <p className="mt-1 text-xs leading-5 text-zinc-500">
+              Give this flow a name, then click Next to open its builder.
+            </p>
+
+            <label className="mt-4 block">
+              <span className="mb-1 block text-xs font-medium text-zinc-700">
+                Name
+              </span>
+              <input
+                autoFocus
+                value={newFlowName}
+                onChange={(event) => setNewFlowName(event.target.value)}
+                maxLength={80}
+                placeholder="Book a demo"
+                disabled={creating}
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 shadow-sm outline-none transition placeholder:text-zinc-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 disabled:bg-zinc-50"
+              />
+            </label>
+
+            {createError ? (
+              <p
+                role="alert"
+                className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+              >
+                {createError}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                className={smallButtonClass}
+                onClick={() => {
+                  if (creating) return;
+                  setCreateOpen(false);
+                  setCreateError(null);
+                }}
+                disabled={creating}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={primaryButtonClass}
+                disabled={creating || !newFlowName.trim()}
+              >
+                {creating ? "Creating…" : "Next"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
 
       {deleteTarget ? (
         <Modal

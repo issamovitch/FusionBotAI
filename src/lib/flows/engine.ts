@@ -115,19 +115,25 @@ function interpolateButton(
   values: Record<string, string>,
 ): FlowButton {
   return {
-    label: interpolateVariables(button.label, values),
+    label: interpolateVariables(button.label, values).trim(),
     action:
       button.action.type === "url"
         ? {
             type: "url",
-            url: interpolateVariables(button.action.url, values),
+            url: interpolateVariables(button.action.url, values).trim(),
           }
-        : button.action,
+        : {
+            type: "flow",
+            flowId: button.action.flowId.trim(),
+          },
     ...(button.save
       ? {
           save: {
             ...button.save,
-            value: interpolateVariables(button.save.value, values),
+            ...(button.save.target === "variable"
+              ? { variable: button.save.variable.trim() }
+              : { field: button.save.field.trim() }),
+            value: interpolateVariables(button.save.value, values).trim(),
           },
         }
       : {}),
@@ -613,21 +619,22 @@ export async function runFlowById({
 
     if (step.type === "set_variable") {
       const config = readSetVariableConfig(step.config);
-      if (!config.variable) {
+      const target = config.variable.trim();
+      if (!target) {
         trace.error = "A Set variable node has no target variable.";
         break;
       }
 
       let nextValue = "";
       if (config.mode === "variable") {
-        nextValue = values[config.source] ?? "";
+        nextValue = values[config.source.trim()] ?? "";
       } else {
         const expanded = interpolateVariables(config.value, values);
         nextValue =
           config.mode === "formula" ? evaluateFormula(expanded) : expanded;
       }
 
-      await writeRuntimeVariable(runtime, config.variable, nextValue);
+      await writeRuntimeVariable(runtime, target, nextValue);
       currentKey = step.nextKey;
       continue;
     }
@@ -818,11 +825,13 @@ export async function runFlowById({
       }
 
       for (const mapping of config.mappings) {
-        if (!mapping.variable) continue;
-        const mapped = mapping.source
-          ? valueToText(jsonPath(result.json, mapping.source))
+        const variable = mapping.variable.trim();
+        if (!variable) continue;
+        const source = mapping.source.trim();
+        const mapped = source
+          ? valueToText(jsonPath(result.json, source))
           : result.text;
-        await writeRuntimeVariable(runtime, mapping.variable, mapped);
+        await writeRuntimeVariable(runtime, variable, mapped);
       }
 
       currentKey = result.ok

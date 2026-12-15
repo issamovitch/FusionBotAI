@@ -9,6 +9,7 @@ import type {
 } from "@/lib/flows/message-payload";
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { useRealtime } from "@/lib/realtime/use-realtime";
+import { useStickToBottom } from "@/lib/use-stick-to-bottom";
 
 export type PublicChatbot = {
   name: string;
@@ -94,16 +95,23 @@ export function ChatPage({
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  /** Focus the composer again once the in-flight turn releases it. */
+  const refocusRef = useRef(false);
   /** A POST turn owns the reveal order until all its messages are shown. */
   const turnActiveRef = useRef(false);
   const realtimeBufferRef = useRef<RealtimeMessage[]>([]);
 
   const accent = bot.color || "#6366f1";
 
+  useStickToBottom(listRef, contentRef);
+
   useEffect(() => {
-    const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, sending, typing]);
+    if (sending || !refocusRef.current) return;
+    refocusRef.current = false;
+    inputRef.current?.focus();
+  }, [sending]);
 
   // Load the visitor's previous messages so a reload keeps the thread.
   useEffect(() => {
@@ -297,6 +305,7 @@ export function ChatPage({
     const clientId = newId();
     addMessage(text, "user", `local:${clientId}`);
     setDraft("");
+    refocusRef.current = true;
     beginTurn();
 
     try {
@@ -505,8 +514,9 @@ export function ChatPage({
 
       <div
         ref={listRef}
-        className="flex-1 space-y-2.5 overflow-y-auto bg-zinc-50 px-4 py-4"
+        className="scroll-auto flex-1 overflow-y-auto bg-zinc-50 px-4 py-4 [overflow-anchor:none]"
       >
+        <div ref={contentRef} className="space-y-2.5">
         {messages.map((message) => (
           <div
             key={message.key}
@@ -541,6 +551,7 @@ export function ChatPage({
             <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400" />
           </div>
         )}
+        </div>
       </div>
 
       {handedOff ? (
@@ -557,12 +568,12 @@ export function ChatPage({
         className="flex shrink-0 items-center gap-2 border-t border-zinc-200 bg-white p-2.5"
       >
         <input
+          ref={inputRef}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Type your message…"
           aria-label="Message"
-          disabled={sending}
-          className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 disabled:bg-zinc-50"
+          className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:outline-none focus:ring-0"
         />
         <button
           type="submit"

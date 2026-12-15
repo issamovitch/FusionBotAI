@@ -156,6 +156,8 @@ const flowTriggerSchema = z.object({
 export const saveFlowDraftSchema = flowTriggerSchema.extend({
   name: flowName,
   entryKey: z.string().trim().max(64).nullable().optional().default(null),
+  startX: z.number().finite().min(-200_000).max(200_000).optional(),
+  startY: z.number().finite().min(-200_000).max(200_000).optional(),
   steps: z.array(flowStepSchema).max(300).default([]),
 });
 

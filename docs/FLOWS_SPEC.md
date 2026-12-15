@@ -67,7 +67,7 @@ and on the contact page.
 |---|---|
 | Text | Text with markdown and variables |
 | Image | An image (upload or URL) |
-| GIF | A GIF (upload or URL) |
+| GIF | A GIF picked from Giphy search |
 | Video | A video (upload, URL or YouTube/Vimeo) |
 | Audio | An audio file (upload or URL) |
 | File | A downloadable file (upload or URL) |

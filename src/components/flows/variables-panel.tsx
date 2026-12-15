@@ -12,6 +12,7 @@ import {
 import { Modal } from "@/components/ui/modal";
 import {
   dangerButtonClass,
+  deleteButtonClass,
   inputClass,
   labelClass,
   primaryButtonClass,
@@ -507,7 +508,7 @@ export function VariablesPanel({ botId }: { botId: string }) {
                   </button>
                   <button
                     type="button"
-                    className={smallButtonClass}
+                    className={deleteButtonClass}
                     onClick={() => openDelete({ kind: "attribute", row: attribute })}
                   >
                     <IconTrash />
@@ -612,7 +613,7 @@ export function VariablesPanel({ botId }: { botId: string }) {
                   </button>
                   <button
                     type="button"
-                    className={smallButtonClass}
+                    className={deleteButtonClass}
                     onClick={() => openDelete({ kind: "variable", row: variable })}
                   >
                     <IconTrash />

@@ -10,13 +10,12 @@ import type { FlowButton } from "@/lib/flows/types";
 export const textNodeConfigSchema = z.object({
   text: z
     .string()
-    .trim()
-    .min(1, "Write the message text.")
-    .max(4_000, "Keep the message under 4,000 characters."),
+    .max(4_000, "Keep the message under 4,000 characters.")
+    .refine((value) => value.trim().length > 0, "Write the message text."),
 });
 
 export const buttonsNodeConfigSchema = z.object({
-  text: z.string().trim().max(4_000).default(""),
+  text: z.string().max(4_000).default(""),
   buttons: z
     .array(flowButtonSchema)
     .min(1, "Add at least one button.")
@@ -24,7 +23,7 @@ export const buttonsNodeConfigSchema = z.object({
 });
 
 export const quickRepliesNodeConfigSchema = z.object({
-  text: z.string().trim().max(4_000).default(""),
+  text: z.string().max(4_000).default(""),
   replies: z
     .array(flowButtonSchema)
     .min(1, "Add at least one quick reply.")

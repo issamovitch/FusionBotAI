@@ -9,12 +9,12 @@ export const SET_VARIABLE_MODES = ["value", "variable", "formula"] as const;
 export type SetVariableMode = (typeof SET_VARIABLE_MODES)[number];
 
 export const setVariableNodeConfigSchema = z.object({
-  variable: z.string().trim().max(40).default(""),
+  variable: z.string().max(40).default(""),
   mode: z.enum(SET_VARIABLE_MODES).default("value"),
   /** Literal/template value or a numeric formula. */
   value: z.string().max(2_000).default(""),
   /** Source variable when mode is "variable". */
-  source: z.string().trim().max(40).default(""),
+  source: z.string().max(40).default(""),
 });
 
 export const AI_FIELD_TYPES = ["text", "number", "yes_no", "choice"] as const;
@@ -30,41 +30,53 @@ export const AI_FIELD_TYPE_LABELS: Record<AiFieldType, string> = {
 export const aiNodeFieldSchema = z.object({
   key: z
     .string()
-    .trim()
-    .min(1, "Every AI field needs an internal key.")
     .max(64)
-    .regex(/^[A-Za-z0-9_-]+$/, "Use letters, digits, dashes and underscores."),
-  name: z.string().trim().max(80).default(""),
-  description: z.string().trim().max(300).default(""),
-  variable: z.string().trim().max(40).default(""),
+    .refine(
+      (value) => value.trim().length > 0,
+      "Every AI field needs an internal key.",
+    )
+    .refine(
+      (value) => /^[A-Za-z0-9_-]+$/.test(value.trim()),
+      "Use letters, digits, dashes and underscores.",
+    ),
+  name: z.string().max(80).default(""),
+  description: z.string().max(300).default(""),
+  variable: z.string().max(40).default(""),
   type: z.enum(AI_FIELD_TYPES).default("text"),
   /** Allowed values when type is "choice". */
-  choices: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+  choices: z
+    .array(
+      z
+        .string()
+        .max(80)
+        .refine((value) => value.trim().length > 0),
+    )
+    .max(20)
+    .default([]),
 });
 
 export const aiNodeConfigSchema = z.object({
   mode: z.enum(["text", "fields"]).default("text"),
   prompt: z
     .string()
-    .trim()
-    .min(1, "Write the prompt for the AI.")
-    .max(4_000, "Keep the prompt under 4,000 characters."),
+    .max(4_000, "Keep the prompt under 4,000 characters.")
+    .refine((value) => value.trim().length > 0, "Write the prompt for the AI."),
   /** Target variable when mode is "text". */
-  variable: z.string().trim().max(40).default(""),
+  variable: z.string().max(40).default(""),
   fields: z.array(aiNodeFieldSchema).max(20).default([]),
   /** Adds the last 20 chat messages to the AI node prompt. */
   includeHistory: z.boolean().default(true),
 });
 
 export const apiHeaderSchema = z.object({
-  key: z.string().trim().max(100).default(""),
+  key: z.string().max(100).default(""),
   value: z.string().max(2_000).default(""),
 });
 
 export const apiMappingSchema = z.object({
   /** Dot path in the JSON response, e.g. `data.order.id`. Empty = whole body. */
-  source: z.string().trim().max(200).default(""),
-  variable: z.string().trim().max(40).default(""),
+  source: z.string().max(200).default(""),
+  variable: z.string().max(40).default(""),
 });
 
 export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -72,13 +84,13 @@ export type ApiMethod = (typeof API_METHODS)[number];
 
 export const apiRequestNodeConfigSchema = z.object({
   method: z.enum(API_METHODS).default("GET"),
-  url: z.string().trim().max(2_000).default(""),
+  url: z.string().max(2_000).default(""),
   headers: z.array(apiHeaderSchema).max(20).default([]),
   bodyType: z.enum(["none", "json", "text"]).default("none"),
   body: z.string().max(20_000).default(""),
   timeoutSeconds: z.coerce.number().int().min(1).max(20).default(10),
   /** Optional variable that receives the raw response text. */
-  responseVariable: z.string().trim().max(40).default(""),
+  responseVariable: z.string().max(40).default(""),
   mappings: z.array(apiMappingSchema).max(20).default([]),
 });
 

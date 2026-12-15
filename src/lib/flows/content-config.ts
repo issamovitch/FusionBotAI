@@ -10,22 +10,22 @@ import { z } from "zod";
 
 import { flowButtonSchema } from "@/lib/flows/message-payload";
 
-const mediaUrl = z.string().trim().max(2_000);
-const caption = z.string().trim().max(1_000);
+const mediaUrl = z.string().max(2_000);
+const caption = z.string().max(1_000);
 
 export const mediaNodeConfigSchema = z.object({
   /** UI hint only; the runtime uses `url`. */
   source: z.enum(["url", "upload"]).default("url"),
   url: mediaUrl.default(""),
   caption: caption.default(""),
-  fileName: z.string().trim().max(255).default(""),
+  fileName: z.string().max(255).default(""),
 });
 
 export const linkNodeConfigSchema = z.object({
-  text: z.string().trim().max(1_000).default(""),
+  text: z.string().max(1_000).default(""),
   url: mediaUrl.default(""),
-  title: z.string().trim().max(200).default(""),
-  description: z.string().trim().max(500).default(""),
+  title: z.string().max(200).default(""),
+  description: z.string().max(500).default(""),
   imageUrl: mediaUrl.default(""),
 });
 
@@ -33,10 +33,12 @@ export const cardSchema = z.object({
   imageUrl: mediaUrl.default(""),
   title: z
     .string()
-    .trim()
-    .min(1, "Every card needs a title.")
-    .max(120, "Keep the card title under 120 characters."),
-  text: z.string().trim().max(1_000).default(""),
+    .max(120, "Keep the card title under 120 characters.")
+    .refine(
+      (value) => value.trim().length > 0,
+      "Every card needs a title.",
+    ),
+  text: z.string().max(1_000).default(""),
   buttons: z.array(flowButtonSchema).max(10).default([]),
 });
 
@@ -50,16 +52,18 @@ export const carouselNodeConfigSchema = z.object({
 export const listItemSchema = z.object({
   title: z
     .string()
-    .trim()
-    .min(1, "Every list item needs a title.")
-    .max(120, "Keep the item title under 120 characters."),
-  text: z.string().trim().max(500).default(""),
+    .max(120, "Keep the item title under 120 characters.")
+    .refine(
+      (value) => value.trim().length > 0,
+      "Every list item needs a title.",
+    ),
+  text: z.string().max(500).default(""),
   imageUrl: mediaUrl.default(""),
 });
 
 export const listNodeConfigSchema = z.object({
-  header: z.string().trim().max(200).default(""),
-  text: z.string().trim().max(1_000).default(""),
+  header: z.string().max(200).default(""),
+  text: z.string().max(1_000).default(""),
   items: z
     .array(listItemSchema)
     .min(1, "Add at least one list item.")

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { deleteButtonClass } from "@/components/flows/ui";
 import { Modal } from "@/components/ui/modal";
 import {
   IconEye,
@@ -229,7 +230,7 @@ export function ContactsTable({
                       <button
                         type="button"
                         onClick={() => setDeleting(contact)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                        className={deleteButtonClass}
                       >
                         <IconTrash />
                         Delete

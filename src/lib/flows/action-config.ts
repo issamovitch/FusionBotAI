@@ -5,13 +5,16 @@
 
 import { z } from "zod";
 
-const tag = z.string().trim().min(1).max(40);
+const tag = z
+  .string()
+  .max(40)
+  .refine((value) => value.trim().length > 0);
 
 export const updateContactNodeConfigSchema = z.object({
   values: z
     .array(
       z.object({
-        field: z.string().trim().max(40).default(""),
+        field: z.string().max(40).default(""),
         value: z.string().max(2_000).default(""),
       }),
     )
@@ -23,31 +26,35 @@ export const updateContactNodeConfigSchema = z.object({
 
 export const sendEmailNodeConfigSchema = z.object({
   to: z.enum(["owner", "contact", "custom"]).default("owner"),
-  customEmail: z.string().trim().max(200).default(""),
+  customEmail: z.string().max(200).default(""),
   subject: z
     .string()
-    .trim()
-    .min(1, "Write the email subject.")
-    .max(200, "Keep the subject under 200 characters."),
+    .max(200, "Keep the subject under 200 characters.")
+    .refine(
+      (value) => value.trim().length > 0,
+      "Write the email subject.",
+    ),
   body: z
     .string()
-    .trim()
-    .min(1, "Write the email body.")
-    .max(20_000, "Keep the body under 20,000 characters."),
+    .max(20_000, "Keep the body under 20,000 characters.")
+    .refine(
+      (value) => value.trim().length > 0,
+      "Write the email body.",
+    ),
 });
 
 export const handoffNodeConfigSchema = z.object({
-  message: z.string().trim().max(2_000).default(""),
+  message: z.string().max(2_000).default(""),
   notifyOwner: z.boolean().default(true),
 });
 
 export const stripeCheckoutNodeConfigSchema = z.object({
-  priceId: z.string().trim().max(200).default(""),
-  priceLabel: z.string().trim().max(200).default(""),
-  message: z.string().trim().max(2_000).default(""),
-  buttonLabel: z.string().trim().max(80).default("Pay now"),
-  successUrl: z.string().trim().max(2_000).default(""),
-  cancelUrl: z.string().trim().max(2_000).default(""),
+  priceId: z.string().max(200).default(""),
+  priceLabel: z.string().max(200).default(""),
+  message: z.string().max(2_000).default(""),
+  buttonLabel: z.string().max(80).default("Pay now"),
+  successUrl: z.string().max(2_000).default(""),
+  cancelUrl: z.string().max(2_000).default(""),
 });
 
 export type UpdateContactNodeConfig = z.infer<

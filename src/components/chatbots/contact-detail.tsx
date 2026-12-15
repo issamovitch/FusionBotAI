@@ -27,6 +27,7 @@ import { languageName, contactDisplayName, type ContactRow } from "@/lib/contact
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { playMessageSound } from "@/lib/sound";
 import { toastSuccess } from "@/lib/toast";
+import { useStickToBottom } from "@/lib/use-stick-to-bottom";
 
 const inputClass =
   "w-full rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 shadow-sm outline-none transition placeholder:text-zinc-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15";
@@ -103,6 +104,12 @@ export function ContactDetail({
   const [handingBack, setHandingBack] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const replyInputRef = useRef<HTMLInputElement>(null);
+  /** Focus the reply box again once sending releases it. */
+  const refocusReplyRef = useRef(false);
+
+  useStickToBottom(listRef, contentRef);
 
   const accent = chatbot.color || "#6366f1";
   const botAvatar = chatbot.avatarUrl || "/fusionbot-logo.svg";
@@ -145,9 +152,10 @@ export function ContactDetail({
   }
 
   useEffect(() => {
-    const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [thread]);
+    if (sending || !refocusReplyRef.current) return;
+    refocusReplyRef.current = false;
+    replyInputRef.current?.focus();
+  }, [sending]);
 
   function addMessage(message: Message) {
     setThread((current) => {
@@ -363,6 +371,7 @@ export function ContactDetail({
     const content = draft.trim();
     if (!content || sending) return;
 
+    refocusReplyRef.current = true;
     setSending(true);
     setError(null);
 
@@ -738,8 +747,9 @@ export function ContactDetail({
 
           <div
             ref={listRef}
-            className="flex-1 space-y-3 overflow-y-auto bg-zinc-50 px-4 py-4"
+            className="scroll-auto flex-1 overflow-y-auto bg-zinc-50 px-4 py-4 [overflow-anchor:none]"
           >
+            <div ref={contentRef} className="space-y-3">
             {thread.map((message) => {
               const fromUser = message.role === "user";
               const isAdmin = message.role === "admin";
@@ -819,6 +829,7 @@ export function ContactDetail({
                 No messages from this contact yet.
               </p>
             )}
+            </div>
           </div>
 
           <form
@@ -826,12 +837,12 @@ export function ContactDetail({
             className="flex shrink-0 items-center gap-2 border-t border-zinc-200 bg-white p-2.5"
           >
             <input
+              ref={replyInputRef}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               placeholder="Reply as admin…"
               aria-label="Reply as admin"
-              disabled={sending}
-              className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 disabled:bg-zinc-50"
+              className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
             />
             <button
               type="submit"

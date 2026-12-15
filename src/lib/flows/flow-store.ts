@@ -39,6 +39,8 @@ const DRAFT_SELECT = {
   triggerDescription: true,
   triggerParameters: true,
   entryKey: true,
+  startX: true,
+  startY: true,
   steps: true,
   updatedAt: true,
 } as const;
@@ -53,6 +55,8 @@ const FLOW_SELECT = {
   triggerDescription: true,
   triggerParameters: true,
   entryKey: true,
+  startX: true,
+  startY: true,
   updatedAt: true,
   draft: { select: DRAFT_SELECT },
 } as const;
@@ -91,7 +95,14 @@ type FlowSnapshot = {
   triggerDescription: string;
   triggerParameters: FlowTriggerParameter[];
   entryKey: string | null;
+  startX: number | null;
+  startY: number | null;
   steps: FlowStepSnapshot[];
+};
+
+type NormalizedFlowSnapshot = FlowSnapshot & {
+  startX: number;
+  startY: number;
 };
 
 export type FlowContext = FlowDetailContext;
@@ -230,6 +241,8 @@ function liveSnapshot(flow: FlowWithSteps): FlowSnapshot {
     triggerDescription: flow.triggerDescription,
     triggerParameters: asTriggerParameters(flow.triggerParameters),
     entryKey: flow.entryKey,
+    startX: flow.startX,
+    startY: flow.startY,
     steps: flow.steps.map(toStep),
   };
 }
@@ -242,14 +255,21 @@ function draftSnapshot(draft: DraftRecord): FlowSnapshot {
     triggerDescription: draft.triggerDescription,
     triggerParameters: asTriggerParameters(draft.triggerParameters),
     entryKey: draft.entryKey,
+    startX: draft.startX,
+    startY: draft.startY,
     steps: parseDraftSteps(draft.steps),
   };
 }
 
 function normalizeSnapshot(
   snapshot: FlowSnapshot,
-): FlowSnapshot {
+): NormalizedFlowSnapshot {
   const isAi = snapshot.triggerType === "ai";
+  const entryKey = snapshot.steps.length === 0 ? null : snapshot.entryKey;
+  const entry =
+    entryKey !== null
+      ? snapshot.steps.find((step) => step.key === entryKey) ?? null
+      : null;
   return {
     ...snapshot,
     name: snapshot.name.trim(),
@@ -264,7 +284,9 @@ function normalizeSnapshot(
           variable: parameter.variable.trim(),
         }))
       : [],
-    entryKey: snapshot.steps.length === 0 ? null : snapshot.entryKey,
+    entryKey,
+    startX: Math.round(snapshot.startX ?? (entry ? entry.x - 320 : 120)),
+    startY: Math.round(snapshot.startY ?? (entry ? entry.y : 60)),
     steps: snapshot.steps.map((step, index) => ({
       ...step,
       position: index,
@@ -272,7 +294,7 @@ function normalizeSnapshot(
   };
 }
 
-function snapshotSignature(snapshot: FlowSnapshot): string {
+function snapshotSignature(snapshot: NormalizedFlowSnapshot): string {
   return JSON.stringify({
     name: snapshot.name.trim(),
     triggerType: snapshot.triggerType,
@@ -290,6 +312,8 @@ function snapshotSignature(snapshot: FlowSnapshot): string {
           ])
         : [],
     entryKey: snapshot.steps.length === 0 ? null : snapshot.entryKey,
+    startX: snapshot.startX,
+    startY: snapshot.startY,
     steps: snapshot.steps.map((step) => [
       step.key,
       step.type,
@@ -302,7 +326,9 @@ function snapshotSignature(snapshot: FlowSnapshot): string {
   });
 }
 
-function snapshotFromPayload(payload: SaveFlowDraftPayload): FlowSnapshot {
+function snapshotFromPayload(
+  payload: SaveFlowDraftPayload,
+): NormalizedFlowSnapshot {
   return normalizeSnapshot({
     name: payload.name,
     triggerType: payload.triggerType,
@@ -316,6 +342,8 @@ function snapshotFromPayload(payload: SaveFlowDraftPayload): FlowSnapshot {
       variable: parameter.variable.trim(),
     })),
     entryKey: payload.entryKey,
+    startX: payload.startX ?? null,
+    startY: payload.startY ?? null,
     steps: payload.steps.map((step, index) => ({
       key: step.key,
       type: step.type,
@@ -331,7 +359,7 @@ function snapshotFromPayload(payload: SaveFlowDraftPayload): FlowSnapshot {
 
 function detailFromSnapshot(
   flow: FlowRecord,
-  snapshot: FlowSnapshot,
+  snapshot: NormalizedFlowSnapshot,
   updatedAt: Date,
 ): FlowDetail {
   return {
@@ -344,6 +372,8 @@ function detailFromSnapshot(
     triggerDescription: snapshot.triggerDescription,
     triggerParameters: snapshot.triggerParameters,
     entryKey: snapshot.entryKey,
+    startX: snapshot.startX,
+    startY: snapshot.startY,
     steps: snapshot.steps,
     updatedAt: updatedAt.toISOString(),
   };
@@ -405,17 +435,21 @@ async function contextFor(flow: FlowRecord): Promise<FlowContext> {
     flowOptions(flow.botId),
   ]);
 
-  const snapshot = flow.draft
-    ? draftSnapshot(flow.draft)
-    : normalizeSnapshot({
-        name: flow.name,
-        triggerType: flow.triggerType,
-        triggerName: flow.triggerName,
-        triggerDescription: flow.triggerDescription,
-        triggerParameters: asTriggerParameters(flow.triggerParameters),
-        entryKey: flow.entryKey,
-        steps: liveSteps,
-      });
+  const snapshot = normalizeSnapshot(
+    flow.draft
+      ? draftSnapshot(flow.draft)
+      : {
+          name: flow.name,
+          triggerType: flow.triggerType,
+          triggerName: flow.triggerName,
+          triggerDescription: flow.triggerDescription,
+          triggerParameters: asTriggerParameters(flow.triggerParameters),
+          entryKey: flow.entryKey,
+          startX: flow.startX,
+          startY: flow.startY,
+          steps: liveSteps,
+        },
+  );
 
   return {
     flow: detailFromSnapshot(
@@ -722,6 +756,8 @@ export async function saveDraft(
     triggerParameters:
       snapshot.triggerParameters as unknown as Prisma.InputJsonValue,
     entryKey: snapshot.entryKey,
+    startX: snapshot.startX,
+    startY: snapshot.startY,
     steps: snapshot.steps as unknown as Prisma.InputJsonValue,
   };
 
@@ -819,6 +855,8 @@ export async function publishFlow(
         triggerParameters:
           snapshot.triggerParameters as unknown as Prisma.InputJsonValue,
         entryKey: snapshot.entryKey,
+        startX: snapshot.startX,
+        startY: snapshot.startY,
       },
     });
     await tx.flowDraft.deleteMany({ where: { flowId } });

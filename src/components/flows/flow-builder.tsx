@@ -5,7 +5,6 @@ import {
   Controls,
   MarkerType,
   MiniMap,
-  Panel,
   ReactFlow,
   ReactFlowProvider,
   useEdgesState,
@@ -26,6 +25,7 @@ import {
   type BuilderNode,
   type StartNode,
 } from "@/components/flows/graph-node";
+import { FlowEdge } from "@/components/flows/flow-edge";
 import { NodeConfigEditor } from "@/components/flows/node-config-editor";
 import { FlowNodeIcon } from "@/components/flows/node-icon";
 import { TestChatPanel } from "@/components/flows/test-chat-panel";
@@ -36,6 +36,7 @@ import {
   Toggle,
   inputClass,
   labelClass,
+  deleteButtonClass,
   primaryButtonClass,
   smallButtonClass,
 } from "@/components/flows/ui";
@@ -43,19 +44,26 @@ import {
   IconAlert,
   IconArrowLeft,
   IconCheck,
+  IconCopy,
+  IconExitFullscreen,
+  IconFullscreen,
   IconPlus,
+  IconRedo,
   IconRefresh,
   IconSend,
   IconSettings,
   IconTrash,
+  IconUndo,
   IconWarning,
 } from "@/components/ui/icons";
+import { toastSuccess } from "@/lib/toast";
 import { triggerSummary } from "@/lib/flows/display";
 import { validateFlowInput } from "@/lib/flows/flow-validation";
 import {
   autoLayout,
   issuesByStep,
   outputLabel,
+  outputTarget,
   pruneStepReferences,
   stepOutputs,
 } from "@/lib/flows/graph";
@@ -69,6 +77,7 @@ import {
   FLOW_PARAMETER_TYPES,
   FLOW_PARAMETER_TYPE_LABELS,
   FLOW_STEP_TYPES,
+  type FlowBuilderVariables,
   type FlowDetail,
   type FlowDetailContext,
   type FlowIssue,
@@ -89,11 +98,7 @@ import {
 type SaveState = "idle" | "saving" | "error";
 type AutosaveStatus = "idle" | "saving" | "saved" | "error";
 
-type VariableData = {
-  attributes: Array<{ key: string; name: string }>;
-  botVariables: Array<{ key: string; name: string }>;
-  flowVariableKeys: string[];
-};
+type VariableData = FlowBuilderVariables;
 
 type BuilderSnapshot = {
   name: string;
@@ -102,10 +107,18 @@ type BuilderSnapshot = {
   triggerDescription: string;
   triggerParameters: FlowTriggerParameter[];
   entryKey: string | null;
+  startX: number;
+  startY: number;
   steps: FlowStepSnapshot[];
 };
 
 const NODE_TYPES = { flowStep: StepNodeView, flowStart: StartNodeView };
+const EDGE_TYPES = { flowEdge: FlowEdge };
+
+const START_NODE_WIDTH = 190;
+const STEP_NODE_WIDTH = 200;
+const NODE_HEIGHT_ESTIMATE = 90;
+const NEW_NODE_GAP = 80;
 
 const NODE_CATEGORIES: FlowNodeCategory[] = ["content", "logic", "action"];
 
@@ -131,6 +144,8 @@ function signatureOf(input: FlowSaveInput): string {
       parameter.variable,
     ]),
     entryKey: input.entryKey,
+    startX: Math.round(input.startX),
+    startY: Math.round(input.startY),
     steps: input.steps.map((step) => [
       step.key,
       step.type,
@@ -174,6 +189,10 @@ export function FlowBuilder(props: {
   onClose: () => void;
   /** Lets the page warn before switching tabs with unsaved edits. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Server-loaded draft context so the builder opens without a fetch. */
+  initialContext?: FlowDetailContext;
+  /** Server-loaded variable catalogue. */
+  initialVariables?: FlowBuilderVariables;
 }) {
   return (
     <ReactFlowProvider>
@@ -187,35 +206,59 @@ function FlowBuilderInner({
   flowId,
   onClose,
   onDirtyChange,
+  initialContext,
+  initialVariables,
 }: {
   botId: string;
   flowId: string;
   onClose: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  initialContext?: FlowDetailContext;
+  initialVariables?: FlowBuilderVariables;
 }) {
-  const [context, setContext] = useState<FlowDetailContext | null>(null);
-  const [variables, setVariables] = useState<VariableData>({
-    attributes: [],
-    botVariables: [],
-    flowVariableKeys: [],
-  });
-  const [loading, setLoading] = useState(true);
+  const initialFlow = initialContext?.flow ?? null;
+  const [context, setContext] = useState<FlowDetailContext | null>(
+    initialContext ?? null,
+  );
+  const [variables, setVariables] = useState<VariableData>(
+    initialVariables ?? {
+      attributes: [],
+      botVariables: [],
+      flowVariableKeys: [],
+    },
+  );
+  const [loading, setLoading] = useState(!initialContext);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [name, setName] = useState("");
-  const [active, setActive] = useState(true);
-  const [triggerType, setTriggerType] = useState<FlowTriggerType>("none");
-  const [triggerName, setTriggerName] = useState("");
-  const [triggerDescription, setTriggerDescription] = useState("");
+  const [name, setName] = useState(initialFlow?.name ?? "");
+  const [active, setActive] = useState(initialFlow?.active ?? true);
+  const [triggerType, setTriggerType] = useState<FlowTriggerType>(
+    initialFlow?.triggerType ?? "none",
+  );
+  const [triggerName, setTriggerName] = useState(
+    initialFlow?.triggerName ?? "",
+  );
+  const [triggerDescription, setTriggerDescription] = useState(
+    initialFlow?.triggerDescription ?? "",
+  );
   const [triggerParameters, setTriggerParameters] = useState<
     FlowTriggerParameter[]
-  >([]);
-  const [entryKey, setEntryKey] = useState<string | null>(null);
-  const [steps, setSteps] = useState<FlowStepSnapshot[]>([]);
+  >(initialFlow?.triggerParameters ?? []);
+  const [entryKey, setEntryKey] = useState<string | null>(
+    initialFlow?.entryKey ?? null,
+  );
+  const [startX, setStartX] = useState(initialFlow?.startX ?? 120);
+  const [startY, setStartY] = useState(initialFlow?.startY ?? 60);
+  const [steps, setSteps] = useState<FlowStepSnapshot[]>(
+    initialFlow?.steps ?? [],
+  );
 
   const [selectedKey, setSelectedKey] = useState<string | null>(START_NODE_ID);
   const [paletteOpen, setPaletteOpen] = useState(true);
   const [testOpen, setTestOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const builderRef = useRef<HTMLDivElement>(null);
+  const panTimerRef = useRef<number | null>(null);
 
   const [publishState, setPublishState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -224,8 +267,12 @@ function FlowBuilderInner({
   const [justPublished, setJustPublished] = useState(false);
   const savedTimerRef = useRef<number | null>(null);
 
-  const [savedSignature, setSavedSignature] = useState("");
-  const [hasUnpublishedChanges, setHasUnpublishedChanges] = useState(false);
+  const [savedSignature, setSavedSignature] = useState(
+    initialFlow ? signatureOf(initialFlow) : "",
+  );
+  const [hasUnpublishedChanges, setHasUnpublishedChanges] = useState(
+    initialContext?.hasUnpublishedChanges ?? false,
+  );
   const [autosaveStatus, setAutosaveStatus] =
     useState<AutosaveStatus>("idle");
   const [autosaveError, setAutosaveError] = useState<string | null>(null);
@@ -235,7 +282,7 @@ function FlowBuilderInner({
   const autosaveTimerRef = useRef<number | null>(null);
   const draftSaveChainRef = useRef<Promise<void>>(Promise.resolve());
 
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { fitView, getViewport, setCenter } = useReactFlow();
   const [nodes, setNodes, onNodesChange] = useNodesState<BuilderNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
@@ -248,6 +295,8 @@ function FlowBuilderInner({
       triggerDescription,
       triggerParameters,
       entryKey,
+      startX,
+      startY,
       steps,
     }),
     [
@@ -258,6 +307,8 @@ function FlowBuilderInner({
       triggerDescription,
       triggerParameters,
       entryKey,
+      startX,
+      startY,
       steps,
     ],
   );
@@ -296,6 +347,8 @@ function FlowBuilderInner({
             triggerDescription: payloadDraft.triggerDescription,
             triggerParameters: payloadDraft.triggerParameters,
             entryKey: payloadDraft.entryKey,
+            startX: payloadDraft.startX,
+            startY: payloadDraft.startY,
             steps: payloadDraft.steps.map((step, index) => ({
               ...step,
               position: index,
@@ -355,6 +408,8 @@ function FlowBuilderInner({
     setTriggerDescription(flow.triggerDescription);
     setTriggerParameters(flow.triggerParameters);
     setEntryKey(flow.entryKey);
+    setStartX(flow.startX);
+    setStartY(flow.startY);
     setSteps(flow.steps);
   }
 
@@ -376,6 +431,14 @@ function FlowBuilderInner({
 
   // --- load -----------------------------------------------------------------
   useEffect(() => {
+    if (initialContext) {
+      // Server already provided the draft context and variables.
+      window.setTimeout(() => {
+        void fitView({ padding: 0.25, duration: 300 });
+      }, 100);
+      return;
+    }
+
     let cancelled = false;
 
     async function load() {
@@ -437,7 +500,7 @@ function FlowBuilderInner({
     };
     // applyContext/applyFlow are stable state setters for this load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [botId, flowId, fitView]);
+  }, [botId, flowId, fitView, initialContext]);
 
   // --- draft autosave -------------------------------------------------------
   useEffect(() => {
@@ -463,15 +526,12 @@ function FlowBuilderInner({
   const derivedNodes = useMemo<BuilderNode[]>(() => {
     if (!context) return [];
 
-    const entry = steps.find((step) => step.key === entryKey);
     const start: StartNode = {
       id: START_NODE_ID,
       type: "flowStart",
-      position: entry
-        ? { x: entry.x - 320, y: entry.y }
-        : { x: 120, y: 60 },
+      position: { x: startX, y: startY },
       selected: selectedKey === START_NODE_ID,
-      draggable: false,
+      draggable: true,
       deletable: false,
       data: {
         name,
@@ -498,7 +558,8 @@ function FlowBuilderInner({
   }, [
     context,
     steps,
-    entryKey,
+    startX,
+    startY,
     selectedKey,
     name,
     active,
@@ -528,22 +589,16 @@ function FlowBuilderInner({
         source: START_NODE_ID,
         sourceHandle: "next",
         target: entryKey,
-        type: "smoothstep",
+        type: "flowEdge",
         style,
         markerEnd: marker,
         selectable: false,
-        deletable: false,
       });
     }
 
     for (const step of steps) {
       for (const output of stepOutputs(step)) {
-        const target =
-          output === "next"
-            ? step.nextKey
-            : step.branches?.[
-                output as "else" | "success" | "error"
-              ] ?? null;
+        const target = outputTarget(step, output);
         if (!target || !byKey.has(target)) continue;
 
         result.push({
@@ -551,15 +606,14 @@ function FlowBuilderInner({
           source: step.key,
           sourceHandle: output,
           target,
-          type: "smoothstep",
+          type: "flowEdge",
           style,
           markerEnd: marker,
           label:
             output === "next" || output === "else"
               ? undefined
               : outputLabel(step, output),
-          labelStyle: { fontSize: 10, fill: "#71717a" },
-          labelBgStyle: { fill: "#ffffff" },
+          labelStyle: { fontSize: 10, color: "#71717a" },
         });
       }
     }
@@ -586,6 +640,8 @@ function FlowBuilderInner({
         triggerDescription,
         triggerParameters,
         entryKey,
+        startX,
+        startY,
         steps,
       }),
     ) as BuilderSnapshot;
@@ -605,6 +661,8 @@ function FlowBuilderInner({
     setTriggerDescription(value.triggerDescription);
     setTriggerParameters(value.triggerParameters);
     setEntryKey(value.entryKey);
+    setStartX(value.startX);
+    setStartY(value.startY);
     setSteps(value.steps);
     setSelectedKey((current) =>
       current === START_NODE_ID ||
@@ -691,8 +749,51 @@ function FlowBuilderInner({
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
       }
+      if (panTimerRef.current !== null) {
+        window.clearTimeout(panTimerRef.current);
+      }
     };
   }, []);
+
+  // --- fullscreen ------------------------------------------------------------
+  useEffect(() => {
+    function onFullscreenChange() {
+      if (document.fullscreenElement === builderRef.current) return;
+      if (!document.fullscreenElement) setIsFullscreen(false);
+    }
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () =>
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const timer = window.setTimeout(() => {
+      void fitView({ padding: 0.25, duration: 200 });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [isFullscreen, fitView]);
+
+  async function toggleFullscreen() {
+    const node = builderRef.current;
+    if (!node) return;
+    if (isFullscreen) {
+      if (document.fullscreenElement === node) {
+        await document.exitFullscreen().catch(() => undefined);
+      }
+      setIsFullscreen(false);
+      return;
+    }
+    setIsFullscreen(true);
+    try {
+      if (!document.fullscreenElement) {
+        await node.requestFullscreen();
+      }
+    } catch {
+      // The CSS fullscreen layout still fills the viewport if the browser
+      // refuses the Fullscreen API.
+    }
+  }
 
   function flashSaved() {
     setJustPublished(true);
@@ -706,7 +807,15 @@ function FlowBuilderInner({
   }
 
   // --- graph edits ----------------------------------------------------------
-  function addStep(type: FlowStepType, position?: { x: number; y: number }) {
+  function firstOpenOutput(step: FlowStepSnapshot): string | null {
+    return (
+      stepOutputs(step).find(
+        (output) => outputTarget(step, output) === null,
+      ) ?? null
+    );
+  }
+
+  function addStep(type: FlowStepType) {
     pushHistory();
     const key = newStepKey();
     const branches: FlowStepBranches | null =
@@ -718,20 +827,100 @@ function FlowBuilderInner({
             ? { else: null, rules: [] }
             : null;
 
+    // Place the new node just to the right of the whole existing graph,
+    // vertically centered on it.
+    const bounds = [
+      { x: startX, y: startY, width: START_NODE_WIDTH },
+      ...steps.map((step) => ({
+        x: step.x,
+        y: step.y,
+        width: STEP_NODE_WIDTH,
+      })),
+    ];
+    const maxRight = Math.max(
+      ...bounds.map((entry) => entry.x + entry.width),
+    );
+    const minTop = Math.min(...bounds.map((entry) => entry.y));
+    const maxBottom = Math.max(
+      ...bounds.map((entry) => entry.y + NODE_HEIGHT_ESTIMATE),
+    );
+    const x = Math.round(maxRight + NEW_NODE_GAP);
+    const y = Math.round(
+      (minTop + maxBottom) / 2 - NODE_HEIGHT_ESTIMATE / 2,
+    );
+
     const step: FlowStepSnapshot = {
       key,
       type,
       position: steps.length,
-      x: position?.x ?? 180,
-      y: position?.y ?? 80 + steps.length * 140,
+      x,
+      y,
       config: {},
       nextKey: null,
       branches,
     };
 
-    setSteps((current) => [...current, step]);
-    if (!entryKey) setEntryKey(key);
+    // Connect from the currently selected step when it has an open output;
+    // otherwise connect from the last step in the flow that still has one.
+    // Condition nodes have multiple explicit outputs, so never auto-link from
+    // them (nor when one is the last node) — the user picks the branch target.
+    const selectedStep =
+      selectedKey && selectedKey !== START_NODE_ID
+        ? steps.find((entry) => entry.key === selectedKey) ?? null
+        : null;
+    const lastStep = steps[steps.length - 1] ?? null;
+    const suppressAutoLink =
+      selectedStep?.type === "condition" || lastStep?.type === "condition";
+    let anchor: FlowStepSnapshot | null = null;
+    let anchorOutput: string | null = null;
+
+    if (!suppressAutoLink) {
+      if (selectedStep) {
+        const open = firstOpenOutput(selectedStep);
+        if (open) {
+          anchor = selectedStep;
+          anchorOutput = open;
+        }
+      }
+      if (!anchor) {
+        for (let index = steps.length - 1; index >= 0; index -= 1) {
+          const open = firstOpenOutput(steps[index]);
+          if (open) {
+            anchor = steps[index];
+            anchorOutput = open;
+            break;
+          }
+        }
+      }
+    }
+
+    let linkedSteps = steps;
+    let nextEntryKey = entryKey;
+    if (anchor && anchorOutput) {
+      linkedSteps = steps.map((current) =>
+        current.key === anchor.key
+          ? setOutputTarget(current, anchorOutput, key)
+          : current,
+      );
+    } else if (!entryKey) {
+      nextEntryKey = key;
+    }
+
+    setSteps([...linkedSteps, step]);
+    if (nextEntryKey !== entryKey) setEntryKey(nextEntryKey);
     setSelectedKey(key);
+
+    // Slowly pan the canvas so the newly added node ends up centered.
+    if (panTimerRef.current !== null) {
+      window.clearTimeout(panTimerRef.current);
+    }
+    panTimerRef.current = window.setTimeout(() => {
+      panTimerRef.current = null;
+      void setCenter(x + STEP_NODE_WIDTH / 2, y + NODE_HEIGHT_ESTIMATE / 2, {
+        zoom: getViewport().zoom,
+        duration: 650,
+      });
+    }, 60);
   }
 
   function connect(connection: Connection) {
@@ -756,14 +945,50 @@ function FlowBuilderInner({
   }
 
   function removeConnection(edge: Edge) {
-    if (edge.source === START_NODE_ID) return;
     pushHistory();
+    if (edge.source === START_NODE_ID) {
+      setEntryKey((current) => (current === edge.target ? null : current));
+      return;
+    }
     const output = edge.sourceHandle ?? "next";
     setSteps((current) =>
       current.map((step) =>
         step.key === edge.source ? setOutputTarget(step, output, null) : step,
       ),
     );
+  }
+
+  function duplicateStep(key: string) {
+    const source = steps.find((step) => step.key === key);
+    if (!source) return;
+    pushHistory();
+    const newKey = newStepKey();
+    const config = JSON.parse(JSON.stringify(source.config)) as Record<
+      string,
+      unknown
+    >;
+    let branches: FlowStepBranches | null = null;
+    if (source.branches) {
+      branches = JSON.parse(JSON.stringify(source.branches)) as FlowStepBranches;
+      if ("else" in branches) branches.else = null;
+      if ("success" in branches) branches.success = null;
+      if ("error" in branches) branches.error = null;
+      if (branches.rules) {
+        branches.rules = branches.rules.map((rule) => ({ ...rule, next: "" }));
+      }
+    }
+    const copy: FlowStepSnapshot = {
+      ...source,
+      key: newKey,
+      position: steps.length,
+      x: source.x + 40,
+      y: source.y + 80,
+      config,
+      nextKey: null,
+      branches,
+    };
+    setSteps((current) => [...current, copy]);
+    setSelectedKey(newKey);
   }
 
   function deleteStep(key: string) {
@@ -781,11 +1006,7 @@ function FlowBuilderInner({
       "application/fusionbot-flow-node",
     ) as FlowStepType;
     if (!(FLOW_STEP_TYPES as readonly string[]).includes(type)) return;
-    const position = screenToFlowPosition({
-      x: event.clientX,
-      y: event.clientY,
-    });
-    addStep(type, position);
+    addStep(type);
   }
 
   const onDragOver = useCallback((event: DragEvent) => {
@@ -1045,6 +1266,11 @@ function FlowBuilderInner({
       setSaveWarnings(data.warnings ?? []);
       flashSaved();
       refreshVariables();
+      toastSuccess(
+        data.warnings?.length
+          ? "Flow published with warnings."
+          : "Flow published.",
+      );
       return true;
     } catch {
       setPublishState("error");
@@ -1201,8 +1427,15 @@ function FlowBuilderInner({
         </p>
       </div>
 
-      <div className="hidden lg:block">
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 shadow-sm">
+      <div
+        ref={builderRef}
+        className={
+          isFullscreen
+            ? "fixed inset-0 z-50 flex h-dvh w-screen flex-col overflow-hidden bg-zinc-50 p-3"
+            : "hidden lg:block"
+        }
+      >
+        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 shadow-sm">
           <button
             type="button"
             onClick={() => void handleClose()}
@@ -1254,9 +1487,20 @@ function FlowBuilderInner({
             <button
               type="button"
               className={smallButtonClass}
+              onClick={() => void toggleFullscreen()}
+              title={isFullscreen ? "Exit full screen" : "Full screen"}
+              aria-pressed={isFullscreen}
+            >
+              {isFullscreen ? <IconExitFullscreen /> : <IconFullscreen />}
+              {isFullscreen ? "Exit full screen" : "Full screen"}
+            </button>
+            <button
+              type="button"
+              className={smallButtonClass}
               onClick={() => undo()}
               title="Undo (Ctrl+Z)"
             >
+              <IconUndo />
               Undo
             </button>
             <button
@@ -1265,6 +1509,7 @@ function FlowBuilderInner({
               onClick={() => redo()}
               title="Redo (Ctrl+Shift+Z)"
             >
+              <IconRedo />
               Redo
             </button>
             <button
@@ -1341,13 +1586,13 @@ function FlowBuilderInner({
         </div>
 
         {saveError ? (
-          <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <p className="mt-2 shrink-0 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {saveError}
           </p>
         ) : null}
 
         {saveIssues.length > 0 ? (
-          <div className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5">
+          <div className="mt-2 shrink-0 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5">
             <div className="flex items-center justify-between">
               <p className="flex items-center gap-1.5 text-xs font-bold text-red-700">
                 <IconWarning /> Fix these before publishing
@@ -1377,7 +1622,7 @@ function FlowBuilderInner({
         ) : null}
 
         {saveWarnings.length > 0 ? (
-          <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+          <div className="mt-2 shrink-0 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
             <div className="flex items-center justify-between">
               <p className="flex items-center gap-1.5 text-xs font-bold text-amber-800">
                 <IconWarning /> Published with warnings
@@ -1406,9 +1651,17 @@ function FlowBuilderInner({
           </div>
         ) : null}
 
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_330px] gap-3">
+        <div
+          className={
+            isFullscreen
+              ? "mt-3 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_330px] gap-3"
+              : "mt-3 grid grid-cols-[minmax(0,1fr)_330px] gap-3"
+          }
+        >
           <div
-            className="relative h-[680px] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm"
+            className={`relative overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm ${
+              isFullscreen ? "min-h-0" : "h-[680px]"
+            }`}
             onDragOver={onDragOver}
             onDrop={onDrop}
           >
@@ -1416,6 +1669,7 @@ function FlowBuilderInner({
               nodes={nodes}
               edges={edges}
               nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onNodeClick={(_event, node) => setSelectedKey(node.id)}
@@ -1441,7 +1695,11 @@ function FlowBuilderInner({
               }}
               onNodeDragStart={() => pushHistory()}
               onNodeDragStop={(_event, node) => {
-                if (node.id === START_NODE_ID) return;
+                if (node.id === START_NODE_ID) {
+                  setStartX(Math.round(node.position.x));
+                  setStartY(Math.round(node.position.y));
+                  return;
+                }
                 setSteps((current) =>
                   current.map((step) =>
                     step.key === node.id
@@ -1458,7 +1716,6 @@ function FlowBuilderInner({
               minZoom={0.2}
               maxZoom={1.6}
               proOptions={{ hideAttribution: true }}
-              defaultEdgeOptions={{ type: "smoothstep" }}
             >
               <Background gap={18} size={1} color="#e4e4e7" />
               <Controls showInteractive={false} />
@@ -1468,67 +1725,6 @@ function FlowBuilderInner({
                 nodeStrokeWidth={2}
                 className="!bg-white"
               />
-
-              <Panel position="top-left">
-                <div className="w-[200px] rounded-xl border border-zinc-200 bg-white/95 p-2 shadow-sm backdrop-blur">
-                  <button
-                    type="button"
-                    onClick={() => setPaletteOpen((open) => !open)}
-                    className="flex w-full items-center justify-between px-1 py-0.5 text-[11px] font-bold uppercase tracking-wide text-zinc-500"
-                  >
-                    Add a node
-                    <span className="text-zinc-400">
-                      {paletteOpen ? "−" : "+"}
-                    </span>
-                  </button>
-
-                  {paletteOpen ? (
-                    <div className="mt-1 max-h-[500px] space-y-2 overflow-y-auto pr-1">
-                      {NODE_CATEGORIES.map((category) => (
-                        <div key={category}>
-                          <p className="px-1 text-[9px] font-bold uppercase tracking-wide text-zinc-400">
-                            {FLOW_NODE_CATEGORY_LABELS[category]}
-                          </p>
-                          <ul className="mt-1 space-y-0.5">
-                            {FLOW_STEP_TYPES.filter(
-                              (type) => FLOW_NODE_META[type].category === category,
-                            ).map((type) => (
-                              <li key={type}>
-                                <button
-                                  type="button"
-                                  draggable
-                                  onDragStart={(event) => {
-                                    event.dataTransfer.setData(
-                                      "application/fusionbot-flow-node",
-                                      type,
-                                    );
-                                    event.dataTransfer.effectAllowed = "move";
-                                  }}
-                                  onClick={() => addStep(type)}
-                                  title={FLOW_NODE_META[type].hint}
-                                  className="group flex w-full cursor-grab items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-left transition hover:border-brand-300 hover:bg-brand-50/40 active:cursor-grabbing"
-                                >
-                                  <FlowNodeIcon
-                                    type={type}
-                                    className="text-zinc-400 transition group-hover:text-brand-600"
-                                  />
-                                  <span className="block text-[11px] font-semibold text-zinc-800">
-                                    {FLOW_NODE_META[type].label}
-                                  </span>
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  <p className="mt-1.5 border-t border-zinc-100 pt-1.5 text-[10px] leading-3 text-zinc-400">
-                    Drag onto the canvas or click to add.
-                  </p>
-                </div>
-              </Panel>
             </ReactFlow>
 
             {testOpen ? (
@@ -1542,7 +1738,80 @@ function FlowBuilderInner({
             ) : null}
           </div>
 
-          <aside className="h-[680px] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+          <div
+            className={`flex flex-col gap-3 ${
+              isFullscreen ? "h-full min-h-0" : "h-[680px]"
+            }`}
+          >
+            <div
+              className={`flex min-h-0 shrink-0 flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white p-2 shadow-sm ${
+                paletteOpen ? "h-1/2" : ""
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setPaletteOpen((open) => !open)}
+                className="flex w-full shrink-0 items-center justify-between px-1 py-0.5 text-[11px] font-bold uppercase tracking-wide text-zinc-500"
+              >
+                Add a node
+                <span className="text-zinc-400">
+                  {paletteOpen ? "−" : "+"}
+                </span>
+              </button>
+
+              {paletteOpen ? (
+                <div className="mt-1 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+                  {NODE_CATEGORIES.map((category) => (
+                    <div key={category}>
+                      <p className="px-1 text-[9px] font-bold uppercase tracking-wide text-zinc-400">
+                        {FLOW_NODE_CATEGORY_LABELS[category]}
+                      </p>
+                      <ul className="mt-1 flex flex-col gap-2">
+                        {FLOW_STEP_TYPES.filter(
+                          (type) => FLOW_NODE_META[type].category === category,
+                        ).map((type) => (
+                          <li key={type}>
+                            <button
+                              type="button"
+                              draggable
+                              onDragStart={(event) => {
+                                event.dataTransfer.setData(
+                                  "application/fusionbot-flow-node",
+                                  type,
+                                );
+                                event.dataTransfer.effectAllowed = "move";
+                              }}
+                              onClick={() => {
+                                addStep(type);
+                                setPaletteOpen(false);
+                              }}
+                              title={FLOW_NODE_META[type].hint}
+                              className="group flex w-full cursor-grab items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-left transition hover:border-brand-300 hover:bg-brand-50/40 active:cursor-grabbing"
+                            >
+                              <FlowNodeIcon
+                                type={type}
+                                className="text-zinc-400 transition group-hover:text-brand-600"
+                              />
+                              <span className="block text-[13px] font-semibold text-zinc-800">
+                                {FLOW_NODE_META[type].label}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {paletteOpen ? (
+                <p className="mt-1.5 shrink-0 border-t border-zinc-100 pt-1.5 text-[10px] leading-3 text-zinc-400">
+                  Drag onto the canvas or click to add.
+                </p>
+              ) : null}
+            </div>
+
+            <aside className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
             {isStartSelected ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -1775,9 +2044,24 @@ function FlowBuilderInner({
                   {FLOW_NODE_META[selectedStep.type].hint}
                 </p>
 
-                <p className="rounded bg-zinc-50 px-2 py-1 font-mono text-[10px] text-zinc-500">
-                  key: {selectedStep.key}
-                </p>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    className={deleteButtonClass}
+                    onClick={() => deleteStep(selectedStep.key)}
+                  >
+                    <IconTrash />
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    className={smallButtonClass}
+                    onClick={() => duplicateStep(selectedStep.key)}
+                  >
+                    <IconCopy />
+                    Duplicate
+                  </button>
+                </div>
 
                 {grouped.byStep.get(selectedStep.key)?.length ? (
                   <ul className="space-y-1 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
@@ -1797,25 +2081,6 @@ function FlowBuilderInner({
                   onVariableCreated={noteCreatedVariable}
                   onChange={(next) => updateStep(selectedStep.key, next)}
                 />
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    onClick={() => deleteStep(selectedStep.key)}
-                  >
-                    <IconTrash />
-                    Delete node
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    onClick={() => addStep(selectedStep.type)}
-                  >
-                    <IconPlus />
-                    Add another
-                  </button>
-                </div>
               </div>
             ) : (
               <div className="space-y-3">
@@ -1888,7 +2153,8 @@ function FlowBuilderInner({
                 </p>
               </div>
             )}
-          </aside>
+            </aside>
+          </div>
         </div>
       </div>
     </div>

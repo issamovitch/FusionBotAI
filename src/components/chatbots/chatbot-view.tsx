@@ -22,6 +22,11 @@ import {
 } from "@/components/ui/icons";
 import type { ChatbotRow, ChatbotStatus } from "@/lib/chatbots";
 import type { ContactRow } from "@/lib/contacts";
+import type {
+  FlowBuilderVariables,
+  FlowDetailContext,
+  FlowSummary,
+} from "@/lib/flows/types";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import {
   AI_ACCESS_OPTIONS,
@@ -166,10 +171,18 @@ export function ChatbotView({
   chatbot,
   initialTab = "Configurations",
   contacts = [],
+  initialFlows,
+  initialFlow,
 }: {
   chatbot: ChatbotRow;
   initialTab?: (typeof TABS)[number];
   contacts?: ContactRow[];
+  initialFlows?: FlowSummary[];
+  initialFlow?: {
+    flowId: string;
+    context: FlowDetailContext;
+    variables: FlowBuilderVariables;
+  };
 }) {
   const [bot, setBot] = useState(chatbot);
   const activeTab = initialTab;
@@ -305,7 +318,12 @@ export function ChatbotView({
         initialContacts={contacts}
       />
     ) : activeTab === "Flows" ? (
-      <FlowsPanel botId={bot.id} onBuilderDirty={setBuilderDirty} />
+      <FlowsPanel
+        botId={bot.id}
+        initialFlows={initialFlows}
+        initialBuilder={initialFlow}
+        onBuilderDirty={setBuilderDirty}
+      />
     ) : activeTab === "Variables" ? (
       <VariablesPanel botId={bot.id} />
     ) : activeTab === "Connections" ? (

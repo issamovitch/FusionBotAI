@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- flow media URLs are arbitrary agency-provided files; next/image cannot optimize them. */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   ButtonRow,
@@ -32,6 +32,10 @@ import {
   type CardConfig,
   type ListItemConfig,
 } from "@/lib/flows/content-config";
+import {
+  DEFAULT_GIPHY_QUERY,
+  type GiphyResult,
+} from "@/lib/flows/giphy";
 import {
   MEDIA_UPLOAD_ACCEPT,
   displayHost,
@@ -197,6 +201,317 @@ function MediaField({
   );
 }
 
+function GifField({
+  botId,
+  url,
+  fileName,
+  onChange,
+}: {
+  botId: string;
+  url: string;
+  fileName?: string;
+  onChange: (url: string, fileName: string) => void;
+}) {
+  const [query, setQuery] = useState(DEFAULT_GIPHY_QUERY);
+  const [activeQuery, setActiveQuery] = useState(DEFAULT_GIPHY_QUERY);
+  const [results, setResults] = useState<GiphyResult[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestRef = useRef(0);
+  const offsetRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+
+  const fetchPage = useCallback(
+    async (
+      term: string,
+      offset: number,
+    ): Promise<{
+      results: GiphyResult[];
+      hasMore: boolean;
+      nextOffset: number;
+    }> => {
+      const params = new URLSearchParams();
+      const trimmed = term.trim();
+      if (trimmed) params.set("q", trimmed);
+      if (offset > 0) params.set("offset", String(offset));
+      const suffix = params.toString();
+      const response = await fetch(
+        `/api/chatbots/${botId}/giphy${suffix ? `?${suffix}` : ""}`,
+        { cache: "no-store" },
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        results?: GiphyResult[];
+        hasMore?: boolean;
+        nextOffset?: number;
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "Could not search Giphy.");
+      }
+      const incoming = Array.isArray(data.results) ? data.results : [];
+      const nextOffset =
+        typeof data.nextOffset === "number" && Number.isFinite(data.nextOffset)
+          ? data.nextOffset
+          : offset + incoming.length;
+      return {
+        results: incoming,
+        hasMore: Boolean(data.hasMore),
+        nextOffset,
+      };
+    },
+    [botId],
+  );
+
+  const search = useCallback(
+    (term: string) => {
+      const requestId = ++requestRef.current;
+      setActiveQuery(term);
+      setLoading(true);
+      setLoadingMore(false);
+      loadingMoreRef.current = false;
+      setHasMore(false);
+      setError(null);
+      offsetRef.current = 0;
+      void fetchPage(term, 0)
+        .then((page) => {
+          if (requestId !== requestRef.current) return;
+          setResults(page.results);
+          offsetRef.current = page.nextOffset;
+          setHasMore(page.hasMore);
+        })
+        .catch((searchError: unknown) => {
+          if (requestId !== requestRef.current) return;
+          setResults([]);
+          setError(
+            searchError instanceof Error
+              ? searchError.message
+              : "Could not search Giphy.",
+          );
+        })
+        .finally(() => {
+          if (requestId === requestRef.current) setLoading(false);
+        });
+    },
+    [fetchPage],
+  );
+
+  const loadMore = useCallback(() => {
+    if (loading || loadingMoreRef.current || !hasMore) return;
+    const requestId = requestRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setError(null);
+    void fetchPage(activeQuery, offsetRef.current)
+      .then((page) => {
+        if (requestId !== requestRef.current) return;
+        setResults((current) => {
+          const seen = new Set(current.map((item) => item.id));
+          const additions = page.results.filter((item) => !seen.has(item.id));
+          return additions.length > 0 ? [...current, ...additions] : current;
+        });
+        offsetRef.current = page.nextOffset;
+        setHasMore(page.hasMore);
+      })
+      .catch((moreError: unknown) => {
+        if (requestId !== requestRef.current) return;
+        setHasMore(false);
+        setError(
+          moreError instanceof Error
+            ? moreError.message
+            : "Could not load more GIFs.",
+        );
+      })
+      .finally(() => {
+        if (requestId === requestRef.current) {
+          loadingMoreRef.current = false;
+          setLoadingMore(false);
+        }
+      });
+  }, [activeQuery, fetchPage, hasMore, loading]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      search(DEFAULT_GIPHY_QUERY);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      requestRef.current += 1;
+    };
+  }, [search]);
+
+  const safe = safeMediaUrl(url);
+
+  return (
+    <div className="space-y-1.5">
+      <span className={labelClass}>GIF</span>
+
+      <input
+        value={url}
+        onChange={(event) => onChange(event.target.value, "")}
+        maxLength={2000}
+        placeholder="Pick a GIF below or paste a GIF URL"
+        aria-label="GIF URL"
+        className={`${inputClass} !py-1.5 text-[11px]`}
+      />
+
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          search(query);
+        }}
+        className="flex items-center gap-1.5"
+      >
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          maxLength={80}
+          placeholder="Search Giphy GIFs"
+          aria-label="Search Giphy GIFs"
+          className={`${inputClass} !py-1.5 text-[11px]`}
+        />
+        <button
+          type="submit"
+          disabled={loading}
+          className={`${smallButtonClass} shrink-0`}
+        >
+          {loading ? "Searching…" : "Search"}
+        </button>
+      </form>
+
+      {error ? (
+        <p className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[10px] text-red-700">
+          {error}
+        </p>
+      ) : null}
+
+      <div
+        onScroll={(event) => {
+          const grid = event.currentTarget;
+          if (grid.scrollHeight - grid.scrollTop - grid.clientHeight < 80) {
+            loadMore();
+          }
+        }}
+        className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border border-zinc-200 bg-zinc-50 p-1.5"
+      >
+        {loading && results.length === 0 ? (
+          <p className="col-span-2 py-4 text-center text-[10px] text-zinc-500">
+            Loading GIFs…
+          </p>
+        ) : !loading && !error && results.length === 0 ? (
+          <p className="col-span-2 py-4 text-center text-[10px] text-zinc-500">
+            No GIFs found.
+          </p>
+        ) : (
+          <>
+            {results.map((result) => {
+              const selected = url === result.url;
+              return (
+                <button
+                  key={result.id}
+                  type="button"
+                  onClick={() => onChange(result.url, result.title)}
+                  title={result.title}
+                  aria-pressed={selected}
+                  className={`overflow-hidden rounded-md border bg-white transition ${
+                    selected
+                      ? "border-brand-500 ring-2 ring-brand-500/30"
+                      : "border-zinc-200 hover:border-brand-300"
+                  }`}
+                >
+                  <img
+                    src={result.previewUrl}
+                    alt={result.title}
+                    loading="lazy"
+                    className="h-20 w-full object-cover"
+                  />
+                </button>
+              );
+            })}
+            {loadingMore ? (
+              <p className="col-span-2 py-2 text-center text-[10px] text-zinc-500">
+                Loading more GIFs…
+              </p>
+            ) : !hasMore && results.length > 0 ? (
+              <p className="col-span-2 py-2 text-center text-[10px] text-zinc-400">
+                No more GIFs.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+
+      <p className="text-[10px] text-zinc-400">
+        Powered by Giphy. Click a GIF to use it.
+      </p>
+
+      {fileName ? (
+        <p className="truncate text-[10px] text-zinc-500" title={fileName}>
+          Selected: {fileName}
+        </p>
+      ) : null}
+
+      {safe ? (
+        <img
+          src={safe}
+          alt=""
+          className="max-h-28 rounded-lg border border-zinc-200 object-contain"
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function GifNodeEditor({
+  step,
+  onChange,
+  ...picker
+}: {
+  step: FlowStepSnapshot;
+  onChange: (step: FlowStepSnapshot) => void;
+} & PickerProps) {
+  const config = readMediaConfig(step.config);
+
+  return (
+    <div className="space-y-3">
+      <GifField
+        botId={picker.botId}
+        url={config.url}
+        fileName={config.fileName}
+        onChange={(url, fileName) =>
+          updateConfig(step, { source: "url", url, fileName }, onChange)
+        }
+      />
+
+      <label className="block">
+        <span className={labelClass}>Caption (optional)</span>
+        <textarea
+          value={config.caption}
+          onChange={(event) =>
+            updateConfig(step, { caption: event.target.value }, onChange)
+          }
+          rows={2}
+          maxLength={1000}
+          placeholder="Shown under the GIF. Variables look like {first_name}."
+          className={`${inputClass} resize-y`}
+        />
+      </label>
+
+      <InsertVariable
+        {...picker}
+        onInsert={(key) =>
+          updateConfig(
+            step,
+            { caption: appendVariable(config.caption, key) },
+            onChange,
+          )
+        }
+      />
+    </div>
+  );
+}
+
 function MediaNodeEditor({
   step,
   onChange,
@@ -208,6 +523,10 @@ function MediaNodeEditor({
   const kind = step.type as MediaNodeType;
   const config = readMediaConfig(step.config);
 
+  if (kind === "gif") {
+    return <GifNodeEditor step={step} onChange={onChange} {...picker} />;
+  }
+
   return (
     <div className="space-y-3">
       <MediaField
@@ -215,7 +534,7 @@ function MediaNodeEditor({
         kind={kind}
         url={config.url}
         fileName={config.fileName}
-        label={kind === "file" ? "File" : kind === "gif" ? "GIF" : kind}
+        label={kind === "file" ? "File" : kind}
         onChange={(url, fileName) =>
           updateConfig(
             step,

@@ -13,6 +13,7 @@ import type {
   MessagePayload,
   PayloadButton,
 } from "@/lib/flows/message-payload";
+import { useStickToBottom } from "@/lib/use-stick-to-bottom";
 
 type TestMessage = {
   id: string;
@@ -174,6 +175,10 @@ export function TestChatPanel({
   const [resetting, setResetting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** Focus the composer again once the in-flight turn releases it. */
+  const refocusRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,11 +212,13 @@ export function TestChatPanel({
     };
   }, [botId]);
 
+  useStickToBottom(listRef, contentRef);
+
   useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    list.scrollTop = list.scrollHeight;
-  }, [messages, sending, typing]);
+    if (sending || !refocusRef.current) return;
+    refocusRef.current = false;
+    inputRef.current?.focus();
+  }, [sending]);
 
   function attachTrace(incoming: TestMessage[], trace: TestTrace | undefined) {
     if (!trace) return;
@@ -271,7 +278,7 @@ export function TestChatPanel({
 
   async function send(text: string) {
     const message = text.trim();
-    if (!message || sending) return;
+    if (!message || sending || loading) return;
 
     setError(null);
     const localId = localMessageId();
@@ -286,6 +293,7 @@ export function TestChatPanel({
       },
     ]);
     setDraft("");
+    refocusRef.current = true;
     setSending(true);
     setTyping(true);
 
@@ -400,8 +408,9 @@ export function TestChatPanel({
 
       <div
         ref={listRef}
-        className="flex-1 space-y-3 overflow-y-auto bg-zinc-50/60 px-3 py-3"
+        className="scroll-auto flex-1 overflow-y-auto bg-zinc-50/60 px-3 py-3 [overflow-anchor:none]"
       >
+        <div ref={contentRef} className="space-y-3">
         {loading ? (
           <p className="py-8 text-center text-xs text-zinc-500">
             Loading the test conversation…
@@ -451,6 +460,7 @@ export function TestChatPanel({
             </span>
           </div>
         ) : null}
+        </div>
       </div>
 
       {error ? (
@@ -470,6 +480,7 @@ export function TestChatPanel({
         }}
       >
         <textarea
+          ref={inputRef}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
@@ -481,8 +492,7 @@ export function TestChatPanel({
           rows={1}
           maxLength={4000}
           placeholder={sending ? "Waiting for the bot…" : "Write a test message…"}
-          disabled={sending || loading}
-          className="max-h-28 min-h-[36px] flex-1 resize-none rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-xs text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 disabled:bg-zinc-50"
+          className="max-h-28 min-h-[36px] flex-1 resize-none rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-xs text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
         />
         <button
           type="submit"

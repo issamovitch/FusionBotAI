@@ -72,7 +72,7 @@ implemented as specified, **U** = unverified without a live provider/key.
 |---|---|---|
 | Text (markdown + variables) | M | Variables OK; markdown not rendered (M3). |
 | Image (upload or URL) | OK | Upload + URL, caption, shared renderer. |
-| GIF (upload or URL) | OK | Type-only allowlist and magic check. |
+| GIF (Giphy search) | OK | Server-side Giphy Search API; picker with default results, no GIF upload. |
 | Video (upload, URL, YouTube/Vimeo) | OK | Direct video or YouTube-nocookie/Vimeo embed. |
 | Audio (upload or URL) | OK | Audio player. |
 | File (upload or URL) | OK | Download link. |

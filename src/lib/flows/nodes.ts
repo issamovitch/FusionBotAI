@@ -48,7 +48,7 @@ export const FLOW_NODE_META: Record<FlowStepType, FlowNodeMeta> = {
   },
   gif: {
     label: "GIF",
-    hint: "A GIF (upload or URL)",
+    hint: "A GIF picked from Giphy search",
     category: "content",
     outputs: NEXT_OUTPUT,
   },
