@@ -180,6 +180,7 @@ function MediaField({
           <div className="max-h-[78vh] overflow-y-auto p-4 sm:p-5">
             <FilesManager
               botId={botId}
+              initialKindFilter={kind}
               onInsert={(file) => {
                 onChange(file.url, file.displayName);
                 setPickerOpen(false);

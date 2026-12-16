@@ -207,13 +207,17 @@ function FileCard({
           Uploaded {formatFileDate(file.createdAt)}
         </p>
 
-        <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-zinc-100 pt-1.5">
+        <div
+          className={`mt-2 border-t border-zinc-100 pt-1.5 ${
+            onInsert ? "grid grid-cols-2 gap-1" : "flex items-center gap-1"
+          }`}
+        >
           {onInsert ? (
             <button
               type="button"
               onClick={() => onInsert(file)}
               title="Insert this file"
-              className="inline-flex items-center gap-0.5 rounded-md bg-brand-600 px-1.5 py-1 text-[9px] font-semibold text-white shadow-sm transition hover:bg-brand-700"
+              className="inline-flex w-full items-center justify-center gap-0.5 rounded-md bg-brand-600 px-1.5 py-1 text-[9px] font-semibold text-white shadow-sm transition hover:bg-brand-700"
             >
               Insert
             </button>
@@ -222,7 +226,9 @@ function FileCard({
             type="button"
             onClick={() => onCopy(file)}
             title="Copy file URL"
-            className="inline-flex items-center gap-0.5 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-[9px] font-semibold text-zinc-600 transition hover:bg-zinc-50"
+            className={`inline-flex items-center justify-center gap-0.5 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-[9px] font-semibold text-zinc-600 transition hover:bg-zinc-50 ${
+              onInsert ? "w-full" : ""
+            }`}
           >
             <IconCopy />
             Copy
@@ -232,7 +238,9 @@ function FileCard({
             target="_blank"
             rel="noreferrer"
             title="Open file"
-            className="inline-flex items-center gap-0.5 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-[9px] font-semibold text-zinc-600 no-underline transition hover:bg-zinc-50"
+            className={`inline-flex items-center justify-center gap-0.5 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-[9px] font-semibold text-zinc-600 no-underline transition hover:bg-zinc-50 ${
+              onInsert ? "w-full" : ""
+            }`}
           >
             <IconExternal />
             Open
@@ -240,7 +248,9 @@ function FileCard({
           <button
             type="button"
             onClick={() => onDelete(file)}
-            className={`${deleteButtonClass} ml-auto !gap-0.5 !px-1.5 !py-1 !text-[9px]`}
+            className={`${deleteButtonClass} ${
+              onInsert ? "w-full" : "ml-auto"
+            } !gap-0.5 !px-1.5 !py-1 !text-[9px]`}
           >
             <IconTrash />
             Delete
@@ -265,17 +275,20 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function FilesManager({
   botId,
   initialFiles,
+  initialKindFilter = "all",
   onInsert,
 }: {
   botId: string;
   /** Server-loaded files on the Files page; omit to load from the API (picker). */
   initialFiles?: BotFile[];
+  /** Preselected kind filter (media nodes open the picker on their own kind). */
+  initialKindFilter?: KindFilter;
   onInsert?: (file: BotFile) => void;
 }) {
   const [files, setFiles] = useState<BotFile[]>(initialFiles ?? []);
   const [loading, setLoading] = useState(initialFiles === undefined);
   const [query, setQuery] = useState("");
-  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
+  const [kindFilter, setKindFilter] = useState<KindFilter>(initialKindFilter);
   const [sort, setSort] = useState<SortMode>("newest");
   const [refreshing, setRefreshing] = useState(false);
   const [uploading, setUploading] = useState(false);
