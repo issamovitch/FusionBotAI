@@ -67,21 +67,25 @@ export function PayResult({ kind }: { kind: "success" | "cancel" }) {
         <p className="mt-2 text-sm leading-6 text-zinc-500">
           {success
             ? "Your payment was confirmed. Return to the chat to continue the conversation."
-            : "No payment was taken. You can return to the chat whenever you are ready."}
+            : "No payment was taken. You can close this tab to return to the chat."}
         </p>
 
-        <button
-          type="button"
-          onClick={returnToChat}
-          className="mt-5 inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
-        >
-          Return to chat
-        </button>
+        {success ? (
+          <>
+            <button
+              type="button"
+              onClick={returnToChat}
+              className="mt-5 inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+            >
+              Return to chat
+            </button>
 
-        {triedClose ? (
-          <p className="mt-3 text-xs text-zinc-500">
-            You can close this tab to go back to the chat.
-          </p>
+            {triedClose ? (
+              <p className="mt-3 text-xs text-zinc-500">
+                You can close this tab to go back to the chat.
+              </p>
+            ) : null}
+          </>
         ) : null}
       </div>
     </main>
