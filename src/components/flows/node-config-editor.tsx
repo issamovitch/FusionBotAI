@@ -266,6 +266,9 @@ export function NodeConfigEditor({
       <ActionNodeEditor
         botId={botId}
         step={step}
+        steps={steps}
+        flows={flows}
+        currentFlowId={currentFlowId}
         flowVariables={flowVariables}
         onCreateFlowVariable={onCreateFlowVariable}
         onVariableCreated={onVariableCreated}

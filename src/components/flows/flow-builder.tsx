@@ -57,6 +57,7 @@ import {
   IconWarning,
 } from "@/components/ui/icons";
 import { toastSuccess } from "@/lib/toast";
+import { STRIPE_PAYMENT_VARIABLES } from "@/lib/flows/action-config";
 import { triggerSummary } from "@/lib/flows/display";
 import { validateFlowInput } from "@/lib/flows/flow-validation";
 import {
@@ -1086,19 +1087,31 @@ function FlowBuilderInner({
   );
 
   const flowVariables = useMemo(() => {
-    const keys = new Set<string>();
+    const keys = new Map<string, string | undefined>();
+    for (const variable of STRIPE_PAYMENT_VARIABLES) {
+      keys.set(variable.key, variable.label);
+    }
     for (const key of variables.flowVariableKeys) {
-      if (!baseVariableKeys.has(key)) keys.add(key);
+      if (!baseVariableKeys.has(key) && !keys.has(key)) keys.set(key, undefined);
     }
     for (const parameter of triggerParameters) {
-      if (parameter.variable && !baseVariableKeys.has(parameter.variable)) {
-        keys.add(parameter.variable);
+      if (
+        parameter.variable &&
+        !baseVariableKeys.has(parameter.variable) &&
+        !keys.has(parameter.variable)
+      ) {
+        keys.set(parameter.variable, undefined);
       }
     }
     for (const key of declaredStepVariableKeys(steps)) {
-      if (!baseVariableKeys.has(key)) keys.add(key);
+      if (!baseVariableKeys.has(key) && !keys.has(key)) {
+        keys.set(key, undefined);
+      }
     }
-    return [...keys].map((key) => ({ key }));
+    return [...keys.entries()].map(([key, label]) => ({
+      key,
+      ...(label ? { label } : {}),
+    }));
   }, [triggerParameters, steps, baseVariableKeys, variables.flowVariableKeys]);
 
   function noteCreatedVariable(created: {

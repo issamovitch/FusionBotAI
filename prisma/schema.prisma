@@ -125,6 +125,9 @@ model Bot {
   apiKeyProvider       String?
   /// This bot's own Stripe secret key (encrypted), used by Stripe checkout nodes.
   stripeSecretKey      String?
+  /// Stripe webhook endpoint id and encrypted signing secret for this bot.
+  stripeWebhookId      String?
+  stripeWebhookSecret  String?
   lastAiError          String?
   lastAiErrorAt        DateTime?
   instructions         String?
@@ -145,6 +148,8 @@ model Bot {
   flows         Flow[]
   contactAttributes ContactAttribute[]
   botVariables  BotVariable[]
+  stripeCheckoutSessions StripeCheckoutSession[]
+  stripeWebhookEvents    StripeWebhookEvent[]
 
   @@index([agencyId])
   @@index([status])
@@ -219,6 +224,7 @@ model Contact {
   bot             Bot                    @relation(fields: [botId], references: [id], onDelete: Cascade)
   messages        Message[]
   attributeValues ContactAttributeValue[]
+  stripeCheckoutSessions StripeCheckoutSession[]
 
   @@unique([botId, channel, visitorId])
   @@index([botId, lastSeen])
@@ -445,6 +451,36 @@ model BotVariable {
   bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
 
   @@unique([botId, key])
+  @@index([botId])
+}
+
+/// Maps a Stripe Checkout Session to its bot/contact/node so the cancel page
+/// can verify the session and run the "If cancelled" flow from session_id alone.
+model StripeCheckoutSession {
+  id              String    @id
+  botId           String
+  contactId       String
+  flowId          String
+  nodeKey         String
+  cancelHandledAt DateTime?
+  createdAt       DateTime  @default(now())
+
+  bot     Bot     @relation(fields: [botId], references: [id], onDelete: Cascade)
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([botId])
+  @@index([contactId])
+}
+
+/// Stripe webhook event ids already handled, so each event is processed once.
+model StripeWebhookEvent {
+  id        String   @id
+  botId     String
+  type      String
+  createdAt DateTime @default(now())
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
   @@index([botId])
 }
 

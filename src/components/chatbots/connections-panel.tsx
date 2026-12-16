@@ -13,6 +13,8 @@ import { IconCheck, IconWarning } from "@/components/ui/icons";
 type StripeState = {
   connected: boolean;
   masked: string | null;
+  webhookConnected: boolean;
+  appUrlIsHttps: boolean;
 };
 
 export function ConnectionsPanel({ botId }: { botId: string }) {
@@ -20,6 +22,8 @@ export function ConnectionsPanel({ botId }: { botId: string }) {
   const [stripe, setStripe] = useState<StripeState>({
     connected: false,
     masked: null,
+    webhookConnected: false,
+    appUrlIsHttps: true,
   });
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
@@ -140,9 +144,20 @@ export function ConnectionsPanel({ botId }: { botId: string }) {
             <h3 className="text-sm font-semibold text-zinc-900">Stripe</h3>
           </span>
           {stripe.connected ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
-              <IconCheck /> Connected {stripe.masked}
-            </span>
+            <>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                <IconCheck /> Connected {stripe.masked}
+              </span>
+              {stripe.webhookConnected ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                  <IconCheck /> Webhook connected
+                </span>
+              ) : (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                  Webhook not connected
+                </span>
+              )}
+            </>
           ) : (
             <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-zinc-500">
               Not connected
@@ -153,8 +168,21 @@ export function ConnectionsPanel({ botId }: { botId: string }) {
         <p className="mt-1 text-xs leading-5 text-zinc-500">
           Each chatbot uses its own Stripe secret key for the Stripe checkout
           node. The key is validated with Stripe, stored encrypted, and only
-          the last four characters are ever shown.
+          the last four characters are ever shown. Payment confirmation
+          webhooks are created automatically on this Stripe account and their
+          signing secret is stored encrypted too.
         </p>
+
+        {!loading && !stripe.appUrlIsHttps ? (
+          <p className="mt-4 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+            <IconWarning />
+            <span>
+              Webhooks need a public https URL. Set <code>APP_URL</code> to
+              your https ngrok or production address, then save the Stripe key
+              again to connect the webhook.
+            </span>
+          </p>
+        ) : null}
 
         {loading ? (
           <p className="mt-4 text-xs text-zinc-500">Loading connections…</p>
@@ -187,6 +215,11 @@ export function ConnectionsPanel({ botId }: { botId: string }) {
             {saved ? (
               <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
                 Stripe key validated and saved.
+                {stripe.webhookConnected
+                  ? " Webhook connected."
+                  : stripe.appUrlIsHttps
+                    ? ""
+                    : " Webhook was not created because APP_URL is not https."}
               </p>
             ) : null}
 

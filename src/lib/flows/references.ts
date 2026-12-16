@@ -179,7 +179,12 @@ function referencesFlow(value: unknown, flowId: string): boolean {
     if (!entry || typeof entry !== "object") return;
 
     for (const [key, item] of Object.entries(entry as Record<string, unknown>)) {
-      if (key === "flowId" && item === flowId) {
+      if (
+        (key === "flowId" ||
+          key === "afterPaymentFlowId" ||
+          key === "cancelledFlowId") &&
+        item === flowId
+      ) {
         found = true;
         return;
       }

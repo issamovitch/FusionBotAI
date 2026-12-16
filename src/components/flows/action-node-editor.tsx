@@ -22,12 +22,81 @@ import {
   updateContactNodeConfigSchema,
   type UpdateContactNodeConfig,
 } from "@/lib/flows/action-config";
-import type { FlowStepSnapshot } from "@/lib/flows/types";
+import {
+  normalizeCheckoutTargetValue,
+  resolveCheckoutTarget,
+  type CheckoutTargetResolution,
+} from "@/lib/flows/checkout-targets";
+import { FLOW_NODE_META } from "@/lib/flows/nodes";
+import {
+  flowTargetValue,
+  type FlowOption,
+  type FlowStepSnapshot,
+} from "@/lib/flows/types";
 
 type Props = PickerProps & {
   step: FlowStepSnapshot;
+  steps: FlowStepSnapshot[];
+  flows: FlowOption[];
+  currentFlowId?: string;
   onChange: (step: FlowStepSnapshot) => void;
 };
+
+type EditorProps = Omit<Props, "flows" | "steps" | "currentFlowId">;
+
+function stepLabel(step: FlowStepSnapshot): string {
+  return `${FLOW_NODE_META[step.type].label} \u2014 ${step.key.slice(-6)}`;
+}
+
+function CheckoutTargetSelect({
+  value,
+  ariaLabel,
+  steps,
+  currentKey,
+  flows,
+  onChange,
+}: {
+  value: string;
+  ariaLabel: string;
+  steps: FlowStepSnapshot[];
+  currentKey: string;
+  flows: FlowOption[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      aria-label={ariaLabel}
+      className={`${inputClass} !py-1.5 text-[11px]`}
+    >
+      <option value="">Don&apos;t run a flow</option>
+      <option value="__divider_nodes__" disabled>
+        ==============
+      </option>
+      {steps
+        .filter((step) => step.key !== currentKey)
+        .map((step) => (
+          <option key={step.key} value={step.key}>
+            Node: {stepLabel(step)}
+          </option>
+        ))}
+      {flows.length > 0 ? (
+        <>
+          <option value="__divider_flows__" disabled>
+            ==============
+          </option>
+          {flows.map((flow) => (
+            <option key={flow.id} value={flowTargetValue(flow.id)}>
+              Flow: {flow.name}
+              {flow.active ? "" : " (inactive)"}
+            </option>
+          ))}
+        </>
+      ) : null}
+    </select>
+  );
+}
 
 function splitTags(value: string): string[] {
   return value
@@ -41,7 +110,7 @@ function UpdateContactNodeEditor({
   step,
   onChange,
   ...picker
-}: Omit<Props, "flows">) {
+}: EditorProps) {
   const config = readUpdateContactConfig(step.config);
   const parsed = updateContactNodeConfigSchema.safeParse(step.config);
   const [addTagsText, setAddTagsText] = useState(config.addTags.join(", "));
@@ -171,7 +240,7 @@ function SendEmailNodeEditor({
   step,
   onChange,
   ...picker
-}: Omit<Props, "flows">) {
+}: EditorProps) {
   const config = readSendEmailConfig(step.config);
   const parsed = sendEmailNodeConfigSchema.safeParse(step.config);
 
@@ -253,7 +322,7 @@ function HandoffNodeEditor({
   step,
   onChange,
   ...picker
-}: Omit<Props, "flows">) {
+}: EditorProps) {
   const config = readHandoffConfig(step.config);
 
   function setConfig(patch: Record<string, unknown>) {
@@ -315,14 +384,37 @@ type StripePrice = {
 
 function StripeCheckoutNodeEditor({
   step,
+  steps,
   onChange,
+  flows,
+  currentFlowId,
   ...picker
-}: Omit<Props, "flows">) {
+}: Props) {
   const config = readStripeCheckoutConfig(step.config);
   const parsed = stripeCheckoutNodeConfigSchema.safeParse(step.config);
   const [prices, setPrices] = useState<StripePrice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const availableFlows = flows.filter((flow) => flow.id !== currentFlowId);
+  const stepKeys = new Set(steps.map((entry) => entry.key));
+  const resolveTarget = (value: string): CheckoutTargetResolution =>
+    resolveCheckoutTarget({
+      value,
+      currentFlowId: currentFlowId ?? "",
+      nodeKey: step.key,
+      stepKeys,
+      flows,
+    });
+  const targetFlow = (resolution: CheckoutTargetResolution): string =>
+    resolution.ok && resolution.target?.kind === "flow"
+      ? resolution.target.flowId
+      : "";
+  const afterPaymentFlow = availableFlows.find(
+    (flow) => flow.id === targetFlow(resolveTarget(config.afterPaymentFlowId)),
+  );
+  const cancelledFlow = availableFlows.find(
+    (flow) => flow.id === targetFlow(resolveTarget(config.cancelledFlowId)),
+  );
 
   function setConfig(patch: Record<string, unknown>) {
     onChange({ ...step, config: { ...step.config, ...patch } });
@@ -436,26 +528,48 @@ function StripeCheckoutNodeEditor({
       </label>
 
       <label className="block">
-        <span className={labelClass}>Success URL</span>
-        <input
-          value={config.successUrl}
-          onChange={(event) => setConfig({ successUrl: event.target.value })}
-          maxLength={2000}
-          placeholder="https://example.com/thank-you"
-          className={`${inputClass} !py-1.5 text-[11px]`}
+        <span className={labelClass}>After payment, run flow</span>
+        <CheckoutTargetSelect
+          value={normalizeCheckoutTargetValue(
+            config.afterPaymentFlowId,
+            availableFlows,
+          )}
+          ariaLabel="After payment, run flow"
+          steps={steps}
+          currentKey={step.key}
+          flows={availableFlows}
+          onChange={(value) => setConfig({ afterPaymentFlowId: value })}
         />
       </label>
 
+      {afterPaymentFlow && !afterPaymentFlow.active ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[10px] leading-4 text-amber-800">
+          “{afterPaymentFlow.name}” is inactive. Saving is allowed, but this
+          flow will not run after payment until it is turned on.
+        </p>
+      ) : null}
+
       <label className="block">
-        <span className={labelClass}>Cancel URL</span>
-        <input
-          value={config.cancelUrl}
-          onChange={(event) => setConfig({ cancelUrl: event.target.value })}
-          maxLength={2000}
-          placeholder="https://example.com/cancelled"
-          className={`${inputClass} !py-1.5 text-[11px]`}
+        <span className={labelClass}>If cancelled, run flow</span>
+        <CheckoutTargetSelect
+          value={normalizeCheckoutTargetValue(
+            config.cancelledFlowId,
+            availableFlows,
+          )}
+          ariaLabel="If cancelled, run flow"
+          steps={steps}
+          currentKey={step.key}
+          flows={availableFlows}
+          onChange={(value) => setConfig({ cancelledFlowId: value })}
         />
       </label>
+
+      {cancelledFlow && !cancelledFlow.active ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[10px] leading-4 text-amber-800">
+          “{cancelledFlow.name}” is inactive. Saving is allowed, but this flow
+          will not run after cancellation until it is turned on.
+        </p>
+      ) : null}
 
       {!parsed.success ? (
         <p className="text-[10px] text-red-600">
@@ -464,8 +578,10 @@ function StripeCheckoutNodeEditor({
       ) : null}
 
       <p className="text-[10px] leading-4 text-zinc-500">
-        Creates a Stripe Checkout session and sends a pay button. The key stays
-        encrypted with this chatbot. Test chat does not create real checkouts.
+        Creates a Stripe Checkout session and sends a pay button. Confirmation
+        webhooks run the After payment flow with {"{payment_status}"},{" "}
+        {"{payment_amount}"} and {"{payment_currency}"}. Test chat does not
+        create real checkouts.
       </p>
     </div>
   );
@@ -493,7 +609,14 @@ export function ActionNodeEditor(props: Props) {
   }
   if (step.type === "stripe_checkout") {
     return (
-      <StripeCheckoutNodeEditor step={step} onChange={onChange} {...picker} />
+      <StripeCheckoutNodeEditor
+        step={step}
+        onChange={onChange}
+        {...picker}
+        steps={props.steps}
+        flows={props.flows}
+        currentFlowId={props.currentFlowId}
+      />
     );
   }
   return null;

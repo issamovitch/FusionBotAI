@@ -19,6 +19,7 @@ import {
   sectionClass,
   smallButtonClass,
 } from "@/components/flows/ui";
+import { STRIPE_PAYMENT_VARIABLES } from "@/lib/flows/action-config";
 import {
   CONTACT_FIELDS,
   SYSTEM_VARIABLES,
@@ -624,6 +625,21 @@ export function VariablesPanel({ botId }: { botId: string }) {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className={sectionClass}>
+        <div>
+          <h3 className="text-sm font-semibold text-zinc-900">
+            Stripe checkout variables
+          </h3>
+          <p className="mt-0.5 text-[11px] text-zinc-500">
+            Available in the flows run after a checkout is paid, fails or is
+            cancelled.
+          </p>
+        </div>
+        <div className="mt-3">
+          <ReadOnlyRows rows={STRIPE_PAYMENT_VARIABLES} />
+        </div>
       </section>
 
       <section className={sectionClass}>

@@ -15,6 +15,8 @@
  * winner between two definitions.
  */
 
+import { STRIPE_PAYMENT_VARIABLES } from "@/lib/flows/action-config";
+
 export const VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const VARIABLE_TOKEN = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
@@ -78,6 +80,7 @@ export type SystemVariableKey = (typeof SYSTEM_VARIABLES)[number]["key"];
 export const RESERVED_VARIABLE_KEYS: readonly string[] = [
   ...CONTACT_FIELDS.map((field) => field.key),
   ...SYSTEM_VARIABLES.map((variable) => variable.key),
+  ...STRIPE_PAYMENT_VARIABLES.map((variable) => variable.key),
 ];
 
 export function isReservedVariableKey(key: string): boolean {
@@ -102,6 +105,11 @@ export function reservedVariableDefinitions(): VariableDefinition[] {
       key: variable.key,
       name: variable.label,
       kind: "system variable",
+    })),
+    ...STRIPE_PAYMENT_VARIABLES.map((variable) => ({
+      key: variable.key,
+      name: variable.label,
+      kind: "Stripe checkout variable",
     })),
   ];
 }
@@ -137,6 +145,13 @@ export function reservedVariableLabel(key: string): {
 
   const system = SYSTEM_VARIABLES.find((variable) => variable.key === key);
   if (system) return { label: system.label, kind: "system variable" };
+
+  const stripe = STRIPE_PAYMENT_VARIABLES.find(
+    (variable) => variable.key === key,
+  );
+  if (stripe) {
+    return { label: stripe.label, kind: "Stripe checkout variable" };
+  }
 
   return null;
 }

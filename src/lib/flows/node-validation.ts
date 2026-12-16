@@ -43,6 +43,7 @@ import {
   stripeCheckoutNodeConfigSchema,
   updateContactNodeConfigSchema,
 } from "@/lib/flows/action-config";
+import { resolveCheckoutTarget } from "@/lib/flows/checkout-targets";
 import {
   buttonsNodeConfigSchema,
   quickRepliesNodeConfigSchema,
@@ -416,15 +417,27 @@ export function nodeIssues(
       const config = readStripeCheckoutConfig(step.config);
       if (!config.priceId) add(step, "Choose a Stripe price.");
       if (!config.buttonLabel.trim()) add(step, "Enter the pay button label.");
-      if (!config.successUrl) {
-        add(step, "Enter the URL to return to after payment.");
-      } else if (!isHttpUrl(config.successUrl)) {
-        add(step, "The success URL must start with http:// or https://.");
-      }
-      if (!config.cancelUrl) {
-        add(step, "Enter the URL to return to when payment is cancelled.");
-      } else if (!isHttpUrl(config.cancelUrl)) {
-        add(step, "The cancel URL must start with http:// or https://.");
+      const stepKeys = new Set(steps.map((entry) => entry.key));
+      const targets: Array<{ label: string; value: string }> = [
+        { label: "After payment", value: config.afterPaymentFlowId },
+        { label: "If cancelled", value: config.cancelledFlowId },
+      ];
+      for (const entry of targets) {
+        if (!entry.value.trim()) continue;
+        const resolved = resolveCheckoutTarget({
+          value: entry.value,
+          currentFlowId: "",
+          nodeKey: step.key,
+          stepKeys,
+          flows,
+        });
+        if (resolved.ok) continue;
+        add(
+          step,
+          resolved.reason === "self"
+            ? `${entry.label}: choose another node or flow.`
+            : `${entry.label}: that node or flow no longer exists. Choose another one.`,
+        );
       }
       continue;
     }

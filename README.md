@@ -497,7 +497,31 @@ from a bot's **Flows** and **Variables** tabs.
   Only **Hand back to bot** on the contact page clears the handoff; admin
   replies do not.
 - Stripe checkout uses the bot's own key, lists active EUR prices and sends a
-  pay button for a Checkout Session. Test chat never creates a real checkout.
+  pay button for a Checkout Session. Sessions carry `botId`, `contactId`,
+  `flowId` and `nodeKey` metadata and always return to the app's `/pay/success`
+  or `/pay/cancel` pages built from `APP_URL`. Test chat never creates a real
+  checkout.
+- Saving a verified Stripe key in Connections automatically creates the bot's
+  webhook endpoint at `{APP_URL}/api/stripe/webhook/{botId}` for
+  `checkout.session.completed`, `checkout.session.async_payment_succeeded` and
+  `checkout.session.async_payment_failed`. The signing secret is stored
+  encrypted and never shown; Connections shows **Webhook connected**, or a
+  warning that webhooks need a public https URL when `APP_URL` is not https.
+  Changing or removing the key deletes the old endpoint first.
+- The webhook verifies the signature with that bot's signing secret, rejects
+  invalid signatures and processes each Stripe event id only once. A paid
+  session (or `async_payment_succeeded`) runs the node's optional **After
+  payment, run flow** target in the contact's conversation with
+  `{payment_status}`, `{payment_amount}` and `{payment_currency}` flow
+  variables; its messages are stored and broadcast live to the widget and
+  contact page. Both target pickers list **Don't run a flow**, the other nodes
+  of this flow (`Node: ...`) and the bot's other flows (`Flow: ...`).
+  `async_payment_failed` sets `{payment_status}` = `failed` and runs the **If
+  cancelled, run flow** target.
+- The `/pay/cancel` page looks up the bot that created the session, verifies
+  the session belongs to that bot with its Stripe key, and runs the **If
+  cancelled, run flow** once with `{payment_status}` = `cancelled`. Both result
+  pages show a short message and offer to close/return to the chat.
 
 ### Media, uploads and link previews
 
@@ -597,8 +621,12 @@ from a bot's **Flows** and **Variables** tabs.
 9. **Actions**: Update contact first name/tags → contact page; Handoff → input
    stays enabled, messages still arrive, admin reply does not resume; click
    **Hand back to bot** to resume.
-10. **Stripe**: connect a test key in Connections; the node lists EUR prices;
-    test chat refuses real checkout; public flow sends a pay button.
+10. **Stripe**: connect a test key in Connections; Connections shows
+    **Webhook connected** (with an https `APP_URL`); the node lists EUR prices
+    and has After payment / If cancelled node-or-flow pickers; test chat refuses real
+    checkout; public flow sends a pay button and confirmed payment/cancellation
+    messages appear live in the widget and contact page with the payment flow
+    variables.
 11. **Limits**: run an A → B → A button chain; it stops after 5 runs and logs
     the chain limit.
 
@@ -652,7 +680,7 @@ src/
     db.ts              # Prisma singleton (server-only)
     email.ts           # SMTP + dev console fallback
     flows/             # engine, validation, content/logic/action configs, uploads, Stripe node glue
-    stripe.ts          # per-bot Stripe key, EUR prices, Checkout Sessions
+    stripe.ts          # per-bot Stripe key, EUR prices, Checkout Sessions, webhook endpoints + signature verification
     jvzoo.ts           # cverify, event key, product → plan mapping
     password.ts        # bcrypt
     password-reset.ts  # single-use reset tokens + reset URLs
@@ -682,11 +710,15 @@ The old `Job` table and `JobStatus` enum were removed in
 The Flows foundation was restored in `20261213203000_flows_foundation` and
 `20261214090000_flow_entry`. Prisma now includes `Flow`/`FlowStep`/`FlowDraft`,
 `ContactAttribute`/`ContactAttributeValue`, `BotVariable`, `LinkPreview`,
-`Message.payload`, `Contact.tags`, `Contact.handoffAt`, `Flow.entryKey` and
-`Bot.stripeSecretKey`. A flow has no `FlowDraft` row when its draft equals live.
-There are deliberately **no run/log tables**; the test-chat trace is returned in
-memory only. `Message.content` remains the plain text used by history and AI
-context, while `Message.payload` renders rich flow messages.
+`Message.payload`, `Contact.tags`, `Contact.handoffAt`, `Flow.entryKey`,
+`Bot.stripeSecretKey`, `Bot.stripeWebhookId`, `Bot.stripeWebhookSecret`,
+`StripeCheckoutSession` and `StripeWebhookEvent`. `StripeCheckoutSession` maps
+a Checkout Session id to its bot/contact/node for `/pay/cancel` verification;
+`StripeWebhookEvent` stores handled Stripe event ids for idempotency. A flow has
+no `FlowDraft` row when its draft equals live. There are deliberately **no flow
+run/log tables**; the test-chat trace is returned in memory only.
+`Message.content` remains the plain text used by history and AI context, while
+`Message.payload` renders rich flow messages.
 
 ---
 
@@ -706,8 +738,10 @@ context, while `Message.payload` renders rich flow messages.
   killed harder, the next server start marks the interrupted bot as failed.
 - `EMBED_DIM` must match the `Chunk` column (1536). Changing the embedding
   provider/model is fine as long as it can return that dimension.
-- `APP_URL` must be the public origin so reset links point to
-  `https://app.fusionbotai.com`.
+- `APP_URL` must be the public origin so reset links and Stripe return URLs
+  point to the app. Stripe webhooks require a public `https://` URL (ngrok in
+  development or the production domain); with an `http://` `APP_URL`,
+  Connections shows a warning and no webhook endpoint is created.
 - `npm audit` currently reports advisories in Prisma **CLI** dev dependencies
   (`@prisma/config` → `effect`, `deepmerge-ts`). The generated
   `@prisma/client` runtime used by the app is unaffected; fixing them requires

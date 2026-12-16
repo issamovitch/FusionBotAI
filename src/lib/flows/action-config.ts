@@ -53,9 +53,28 @@ export const stripeCheckoutNodeConfigSchema = z.object({
   priceLabel: z.string().max(200).default(""),
   message: z.string().max(2_000).default(""),
   buttonLabel: z.string().max(80).default("Pay now"),
-  successUrl: z.string().max(2_000).default(""),
-  cancelUrl: z.string().max(2_000).default(""),
+  afterPaymentFlowId: z.string().max(64).default(""),
+  cancelledFlowId: z.string().max(64).default(""),
 });
+
+/** Flow variables supplied to the "After payment" and "If cancelled" runs. */
+export const STRIPE_PAYMENT_VARIABLES = [
+  {
+    key: "payment_status",
+    label: "Payment status",
+    description: "Stripe checkout result: paid, failed or cancelled.",
+  },
+  {
+    key: "payment_amount",
+    label: "Payment amount",
+    description: "Checkout total in major units, e.g. 10.00.",
+  },
+  {
+    key: "payment_currency",
+    label: "Payment currency",
+    description: "Stripe currency code, e.g. EUR.",
+  },
+] as const;
 
 export type UpdateContactNodeConfig = z.infer<
   typeof updateContactNodeConfigSchema
@@ -134,8 +153,8 @@ export function readStripeCheckoutConfig(
     message: asText(raw.message),
     buttonLabel:
       typeof raw.buttonLabel === "string" ? raw.buttonLabel : "Pay now",
-    successUrl: asText(raw.successUrl),
-    cancelUrl: asText(raw.cancelUrl),
+    afterPaymentFlowId: asText(raw.afterPaymentFlowId),
+    cancelledFlowId: asText(raw.cancelledFlowId),
   };
 }
 

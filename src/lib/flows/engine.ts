@@ -243,6 +243,7 @@ export async function runFlowById({
   allowAi = true,
   maxOutputTokens,
   history = [],
+  startKey,
 }: {
   flowId: string;
   runtime: FlowRuntime;
@@ -258,6 +259,8 @@ export async function runFlowById({
   maxOutputTokens?: number;
   /** Recent conversation for AI nodes with "Include recent conversation". */
   history?: AiHistoryMessage[];
+  /** Start at a specific node instead of the flow's entry (post-checkout node targets). */
+  startKey?: string | null;
 }): Promise<FlowEngineResult> {
   if (chain.count >= MAX_CHAINED_FLOW_RUNS) {
     if (!chain.limitReached) {
@@ -301,7 +304,8 @@ export async function runFlowById({
 
   const draft = useDraft ? flow.draft : null;
   const flowName = draft ? draft.name : flow.name;
-  const entryKey = draft ? draft.entryKey : flow.entryKey;
+  const requestedStart = startKey?.trim() || null;
+  const entryKey = requestedStart ?? (draft ? draft.entryKey : flow.entryKey);
   const steps = (
     draft
       ? Array.isArray(draft.steps)
@@ -323,6 +327,13 @@ export async function runFlowById({
 
   if (!entryKey || steps.length === 0) {
     trace.error = "This flow has no nodes.";
+    return { messages: [], traces: [trace], chain, error: "empty" };
+  }
+  if (
+    requestedStart &&
+    !steps.some((step) => step.key === requestedStart)
+  ) {
+    trace.error = "The selected node no longer exists.";
     return { messages: [], traces: [trace], chain, error: "empty" };
   }
 
@@ -1011,11 +1022,6 @@ export async function runFlowById({
 
       const config = readStripeCheckoutConfig(step.config);
       const priceId = interpolateVariables(config.priceId, values).trim();
-      const successUrl = interpolateVariables(
-        config.successUrl,
-        values,
-      ).trim();
-      const cancelUrl = interpolateVariables(config.cancelUrl, values).trim();
 
       const key = await botStripeKey(runtime.botId);
       if (!key) {
@@ -1027,9 +1033,13 @@ export async function runFlowById({
       try {
         session = await createCheckoutSession(key, {
           priceId,
-          successUrl,
-          cancelUrl,
           customerEmail: runtime.contact.email,
+          metadata: {
+            botId: runtime.botId,
+            contactId: runtime.contact.id,
+            flowId: flow.id,
+            nodeKey: step.key,
+          },
         });
       } catch (error) {
         console.error(
@@ -1038,6 +1048,25 @@ export async function runFlowById({
         );
         trace.error = "Stripe could not create the checkout.";
         break;
+      }
+
+      try {
+        await db.stripeCheckoutSession.create({
+          data: {
+            id: session.id,
+            botId: runtime.botId,
+            contactId: runtime.contact.id,
+            flowId: flow.id,
+            nodeKey: step.key,
+          },
+        });
+      } catch (error) {
+        // The webhook still works from session metadata; only /pay/cancel needs
+        // this mapping, so do not break the visitor's checkout link.
+        console.error(
+          "[flows] Could not record Stripe checkout session:",
+          error instanceof Error ? error.message : "unknown error",
+        );
       }
 
       const label = interpolateVariables(config.buttonLabel, values).trim();

@@ -97,7 +97,35 @@ and on the contact page.
 | Update contact | Sets contact fields, custom attributes and tags |
 | Send email | Emails the bot owner, a fixed address or the contact, with variables |
 | Handoff to human | Pauses the bot for this conversation and notifies the owner, who replies from the contact page and can hand back to the bot. The widget stays usable so visitor messages are still saved and shown live |
-| Stripe checkout | Creates a Stripe checkout for chosen products (prices in euros) and sends the pay button |
+| Stripe checkout | Creates a Stripe checkout for chosen EUR products, sends the pay button, and optionally runs flows after payment or cancellation |
+
+### Stripe checkout confirmation
+
+- **Connections:** each bot saves its own Stripe secret key (validated, encrypted, masked). When
+  the key is saved, a webhook endpoint is created through the Stripe API at
+  `{APP_URL}/api/stripe/webhook/{botId}` for `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`. The
+  returned signing secret (`whsec_...`) is stored encrypted and never shown. Connections shows
+  **Webhook connected**; if `APP_URL` is not https it shows a warning that webhooks need a public
+  https URL. Changing or removing the key deletes the old Stripe webhook endpoint first.
+- **Checkout session:** every session carries metadata `botId`, `contactId`, `flowId` and
+  `nodeKey`. `success_url` is `{APP_URL}/pay/success?session_id={CHECKOUT_SESSION_ID}` and
+  `cancel_url` is `{APP_URL}/pay/cancel?session_id={CHECKOUT_SESSION_ID}`. Both pages show a short
+  message and let the visitor close or return to the chat. All URLs are built from `APP_URL`.
+- **Node settings:** optional **After payment, run flow** and **If cancelled, run flow** pickers.
+  Each lists **Don't run a flow**, the other nodes of this flow (`Node: ...`, starting the run at
+  that node) and the bot's other flows (`Flow: ...`).
+- **Webhook:** `POST /api/stripe/webhook/{botId}` verifies the `Stripe-Signature` with that bot's
+  signing secret and rejects invalid signatures. Each Stripe event id is processed only once.
+  When a session is completed and paid (or `async_payment_succeeded`), it saves
+  `{payment_status}` (`paid`), `{payment_amount}` (major units, e.g. `10.00`) and
+  `{payment_currency}` (e.g. `EUR`) as flow variables for the run, then runs the After payment
+  target (another flow or a node of the same flow) in that contact's conversation; messages are
+  stored and broadcast live (Centrifugo). On `async_payment_failed`, it sets `{payment_status}`
+  to `failed` and runs the If cancelled target.
+- **Cancel page:** verifies the session belongs to the recorded bot with its Stripe key, then runs
+  the If cancelled flow once with `{payment_status}` = `cancelled` (plus the amount and currency).
+- **Test chat:** keeps refusing to create real checkouts.
 
 ### Buttons and quick replies
 
@@ -115,7 +143,7 @@ All variables are used the same way: `{name}`.
 | Type | Lifetime | Examples |
 |---|---|---|
 | Contact fields and custom attributes | Permanent, per contact | `{name}`, `{email}`, `{company}` |
-| Flow variables | One flow run | `{order_status}` |
+| Flow variables | One flow run | `{order_status}`, `{payment_status}`, `{payment_amount}`, `{payment_currency}` |
 | Bot variables | Permanent, same for every visitor, set by the agency | `{support_email}`, `{opening_hours}` |
 | System variables | Read only, filled automatically | `{bot_name}`, `{today}`, `{visitor_country}` |
 
@@ -126,7 +154,9 @@ Where each type is stored:
 - **Custom attributes:** defined per bot (name, type) in their own table, with one value per
   contact in a values table (contact, attribute, value). Shown on the contact page under the
   built-in fields.
-- **Flow variables:** kept in memory during one flow run only, not saved.
+- **Flow variables:** kept in memory during one flow run only, not saved. Stripe checkout
+  confirmation flows receive `{payment_status}`, `{payment_amount}` and `{payment_currency}`
+  automatically; these reserved names cannot be used by other variables.
 - **Bot variables:** defined per bot with one value each, in their own table.
 - **System variables:** computed on the fly, never stored.
 - One variable picker lists all types together, grouped by type.

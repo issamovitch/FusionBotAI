@@ -6,6 +6,8 @@
  * the builder tells the user which flow will not run for visitors today.
  */
 
+import { readStripeCheckoutConfig } from "@/lib/flows/action-config";
+import { resolveCheckoutTarget } from "@/lib/flows/checkout-targets";
 import {
   readCardConfig,
   readCarouselConfig,
@@ -99,6 +101,36 @@ export function flowWarnings(
           target,
           `This node runs “${name}”, which is inactive. Turn it on for this step to work.`,
         );
+      }
+      continue;
+    }
+
+    if (step.type === "stripe_checkout") {
+      const config = readStripeCheckoutConfig(step.config);
+      const stepKeys = new Set(steps.map((entry) => entry.key));
+      const targets: Array<{ label: string; value: string }> = [
+        { label: "After payment", value: config.afterPaymentFlowId },
+        { label: "If cancelled", value: config.cancelledFlowId },
+      ];
+      for (const entry of targets) {
+        if (!entry.value.trim()) continue;
+        const resolved = resolveCheckoutTarget({
+          value: entry.value,
+          currentFlowId: "",
+          nodeKey: step.key,
+          stepKeys,
+          flows,
+        });
+        if (!resolved.ok || resolved.target?.kind !== "flow") continue;
+        const targetFlowId = resolved.target.flowId;
+        const name = inactiveName(targetFlowId, flows);
+        if (name) {
+          add(
+            step.key,
+            targetFlowId,
+            `“${entry.label}” runs “${name}”, which is inactive. Turn it on for this payment branch to work.`,
+          );
+        }
       }
       continue;
     }
