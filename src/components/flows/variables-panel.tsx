@@ -97,11 +97,13 @@ export function VariablesPanel({ botId }: { botId: string }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [createAttributeOpen, setCreateAttributeOpen] = useState(false);
   const [newAttributeName, setNewAttributeName] = useState("");
   const [newAttributeType, setNewAttributeType] = useState<string>("text");
   const [creatingAttribute, setCreatingAttribute] = useState(false);
   const [attributeError, setAttributeError] = useState<string | null>(null);
 
+  const [createVariableOpen, setCreateVariableOpen] = useState(false);
   const [newVariableName, setNewVariableName] = useState("");
   const [newVariableValue, setNewVariableValue] = useState("");
   const [creatingVariable, setCreatingVariable] = useState(false);
@@ -158,6 +160,20 @@ export function VariablesPanel({ botId }: { botId: string }) {
     };
   }, [botId]);
 
+  function openCreateAttribute() {
+    setNewAttributeName("");
+    setNewAttributeType("text");
+    setAttributeError(null);
+    setCreateAttributeOpen(true);
+  }
+
+  function openCreateVariable() {
+    setNewVariableName("");
+    setNewVariableValue("");
+    setVariableError(null);
+    setCreateVariableOpen(true);
+  }
+
   function openEditAttribute(attribute: AttributeRow) {
     setEditingAttribute(attribute);
     setEditAttributeName(attribute.name);
@@ -197,6 +213,7 @@ export function VariablesPanel({ botId }: { botId: string }) {
       setAttributes((current) => [...current, data.attribute!]);
       setNewAttributeName("");
       setNewAttributeType("text");
+      setCreateAttributeOpen(false);
       toastSuccess("Custom attribute created.");
     } catch {
       setAttributeError("Network error. Please try again.");
@@ -230,6 +247,7 @@ export function VariablesPanel({ botId }: { botId: string }) {
       setBotVariables((current) => [...current, data.variable!]);
       setNewVariableName("");
       setNewVariableValue("");
+      setCreateVariableOpen(false);
       toastSuccess("Bot variable created.");
     } catch {
       setVariableError("Network error. Please try again.");
@@ -392,6 +410,176 @@ export function VariablesPanel({ botId }: { botId: string }) {
       ) : null}
 
       <section className={sectionClass}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900">Bot variables</h3>
+            <p className="mt-0.5 text-[11px] text-zinc-500">
+              One value shared by every visitor, e.g. your support email or
+              opening hours.
+            </p>
+          </div>
+          <button
+            type="button"
+            className={primaryButtonClass}
+            onClick={openCreateVariable}
+          >
+            <IconPlus />
+            Add variable
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="mt-4 text-xs text-zinc-500">Loading variables…</p>
+        ) : botVariables.length === 0 ? (
+          <p className="mt-3 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 px-3 py-8 text-center text-xs text-zinc-500">
+            No bot variables yet.
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto rounded-xl border border-zinc-200">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-zinc-200 bg-zinc-50/80 text-xs uppercase tracking-wide text-zinc-500">
+                  <th className="w-[28%] px-5 py-3.5 font-medium">Name</th>
+                  <th className="px-5 py-3.5 font-medium">Variable</th>
+                  <th className="px-5 py-3.5 font-medium">Value</th>
+                  <th className="px-5 py-3.5 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {botVariables.map((variable) => (
+                  <tr key={variable.id} className="transition hover:bg-zinc-50/70">
+                    <td className="px-5 py-3.5 font-medium text-zinc-900">
+                      <span className="block max-w-[240px] truncate" title={variable.name}>
+                        {variable.name}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3.5">
+                      <VariableKey name={variable.key} />
+                    </td>
+                    <td className="px-5 py-3.5 text-zinc-600">
+                      <span
+                        className="block max-w-[320px] truncate"
+                        title={variable.value}
+                      >
+                        {variable.value || "(empty)"}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          className={smallButtonClass}
+                          onClick={() => openEditVariable(variable)}
+                        >
+                          <IconPencil />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className={deleteButtonClass}
+                          onClick={() =>
+                            openDelete({ kind: "variable", row: variable })
+                          }
+                        >
+                          <IconTrash />
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className={sectionClass}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900">
+              Custom attributes
+            </h3>
+            <p className="mt-0.5 text-[11px] text-zinc-500">
+              Extra details stored on each contact, with one value per visitor.
+            </p>
+          </div>
+          <button
+            type="button"
+            className={primaryButtonClass}
+            onClick={openCreateAttribute}
+          >
+            <IconPlus />
+            Add attribute
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="mt-4 text-xs text-zinc-500">Loading variables…</p>
+        ) : attributes.length === 0 ? (
+          <p className="mt-3 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 px-3 py-8 text-center text-xs text-zinc-500">
+            No custom attributes yet.
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto rounded-xl border border-zinc-200">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-zinc-200 bg-zinc-50/80 text-xs uppercase tracking-wide text-zinc-500">
+                  <th className="w-[34%] px-5 py-3.5 font-medium">Name</th>
+                  <th className="px-5 py-3.5 font-medium">Variable</th>
+                  <th className="px-5 py-3.5 font-medium">Type</th>
+                  <th className="px-5 py-3.5 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {attributes.map((attribute) => (
+                  <tr key={attribute.id} className="transition hover:bg-zinc-50/70">
+                    <td className="px-5 py-3.5 font-medium text-zinc-900">
+                      <span className="block max-w-[260px] truncate" title={attribute.name}>
+                        {attribute.name}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3.5">
+                      <VariableKey name={attribute.key} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <span className="inline-flex rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                        {FLOW_PARAMETER_TYPE_LABELS[
+                          attribute.type as keyof typeof FLOW_PARAMETER_TYPE_LABELS
+                        ] ?? attribute.type}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          className={smallButtonClass}
+                          onClick={() => openEditAttribute(attribute)}
+                        >
+                          <IconPencil />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className={deleteButtonClass}
+                          onClick={() =>
+                            openDelete({ kind: "attribute", row: attribute })
+                          }
+                        >
+                          <IconTrash />
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className={sectionClass}>
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-zinc-900">Contact fields</h3>
@@ -407,224 +595,6 @@ export function VariablesPanel({ botId }: { botId: string }) {
         <div className="mt-3">
           <ReadOnlyRows rows={CONTACT_FIELDS} />
         </div>
-      </section>
-
-      <section className={sectionClass}>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-zinc-900">
-              Custom attributes
-            </h3>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
-              Extra details stored on each contact, with one value per visitor.
-            </p>
-          </div>
-        </div>
-
-        <form
-          onSubmit={createAttribute}
-          className="mt-3 grid gap-2 rounded-xl bg-zinc-50 p-3 ring-1 ring-zinc-200 sm:grid-cols-[minmax(0,1fr)_150px_auto]"
-        >
-          <label className="block">
-            <span className={labelClass}>Name</span>
-            <input
-              value={newAttributeName}
-              onChange={(event) => setNewAttributeName(event.target.value)}
-              maxLength={60}
-              placeholder="Company"
-              className={inputClass}
-            />
-            <span className="mt-1 block h-4 text-[10px] text-zinc-400">
-              {newAttributeName.trim() ? (
-                <>
-                  Variable: {"{"}
-                  {attributeKeyPreview}
-                  {"}"}
-                </>
-              ) : null}
-            </span>
-          </label>
-          <label className="block">
-            <span className={labelClass}>Type</span>
-            <select
-              value={newAttributeType}
-              onChange={(event) => setNewAttributeType(event.target.value)}
-              className={inputClass}
-            >
-              {FLOW_PARAMETER_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {FLOW_PARAMETER_TYPE_LABELS[type]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex items-end pb-5">
-            <button
-              type="submit"
-              className={primaryButtonClass}
-              disabled={creatingAttribute || !newAttributeName.trim()}
-            >
-              <IconPlus />
-              {creatingAttribute ? "Adding…" : "Add"}
-            </button>
-          </div>
-        </form>
-
-        {attributeError ? (
-          <p role="alert" className="mt-2 text-xs text-red-600">
-            {attributeError}
-          </p>
-        ) : null}
-
-        {loading ? (
-          <p className="mt-4 text-xs text-zinc-500">Loading variables…</p>
-        ) : attributes.length === 0 ? (
-          <p className="mt-4 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-6 text-center text-xs text-zinc-500">
-            No custom attributes yet.
-          </p>
-        ) : (
-          <ul className="mt-3 divide-y divide-zinc-100">
-            {attributes.map((attribute) => (
-              <li
-                key={attribute.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
-              >
-                <span className="text-sm font-medium text-zinc-800">
-                  {attribute.name}
-                </span>
-                <VariableKey name={attribute.key} />
-                <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                  {FLOW_PARAMETER_TYPE_LABELS[
-                    attribute.type as keyof typeof FLOW_PARAMETER_TYPE_LABELS
-                  ] ?? attribute.type}
-                </span>
-                <div className="ml-auto flex items-center gap-1">
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    onClick={() => openEditAttribute(attribute)}
-                  >
-                    <IconPencil />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className={deleteButtonClass}
-                    onClick={() => openDelete({ kind: "attribute", row: attribute })}
-                  >
-                    <IconTrash />
-                    Delete
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className={sectionClass}>
-        <div>
-          <h3 className="text-sm font-semibold text-zinc-900">Bot variables</h3>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            One value shared by every visitor, e.g. your support email or
-            opening hours.
-          </p>
-        </div>
-
-        <form
-          onSubmit={createBotVariable}
-          className="mt-3 grid gap-2 rounded-xl bg-zinc-50 p-3 ring-1 ring-zinc-200 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-        >
-          <label className="block">
-            <span className={labelClass}>Name</span>
-            <input
-              value={newVariableName}
-              onChange={(event) => setNewVariableName(event.target.value)}
-              maxLength={60}
-              placeholder="Support email"
-              className={inputClass}
-            />
-            <span className="mt-1 block h-4 text-[10px] text-zinc-400">
-              {newVariableName.trim() ? (
-                <>
-                  Variable: {"{"}
-                  {variableKeyPreview}
-                  {"}"}
-                </>
-              ) : null}
-            </span>
-          </label>
-          <label className="block">
-            <span className={labelClass}>Value</span>
-            <input
-              value={newVariableValue}
-              onChange={(event) => setNewVariableValue(event.target.value)}
-              maxLength={2000}
-              placeholder="support@example.com"
-              className={inputClass}
-            />
-          </label>
-          <div className="flex items-end pb-5">
-            <button
-              type="submit"
-              className={primaryButtonClass}
-              disabled={creatingVariable || !newVariableName.trim()}
-            >
-              <IconPlus />
-              {creatingVariable ? "Adding…" : "Add"}
-            </button>
-          </div>
-        </form>
-
-        {variableError ? (
-          <p role="alert" className="mt-2 text-xs text-red-600">
-            {variableError}
-          </p>
-        ) : null}
-
-        {loading ? null : botVariables.length === 0 ? (
-          <p className="mt-4 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-6 text-center text-xs text-zinc-500">
-            No bot variables yet.
-          </p>
-        ) : (
-          <ul className="mt-3 divide-y divide-zinc-100">
-            {botVariables.map((variable) => (
-              <li
-                key={variable.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
-              >
-                <span className="text-sm font-medium text-zinc-800">
-                  {variable.name}
-                </span>
-                <VariableKey name={variable.key} />
-                <span
-                  className="max-w-[280px] truncate text-[11px] text-zinc-500"
-                  title={variable.value}
-                >
-                  {variable.value || "(empty)"}
-                </span>
-                <div className="ml-auto flex items-center gap-1">
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    onClick={() => openEditVariable(variable)}
-                  >
-                    <IconPencil />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className={deleteButtonClass}
-                    onClick={() => openDelete({ kind: "variable", row: variable })}
-                  >
-                    <IconTrash />
-                    Delete
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
       </section>
 
       <section className={sectionClass}>
@@ -653,6 +623,192 @@ export function VariablesPanel({ botId }: { botId: string }) {
           <ReadOnlyRows rows={SYSTEM_VARIABLES} />
         </div>
       </section>
+
+      {createVariableOpen ? (
+        <Modal
+          onClose={() => {
+            if (creatingVariable) return;
+            setCreateVariableOpen(false);
+            setVariableError(null);
+          }}
+          labelledBy="create-variable-title"
+          widthClass="max-w-md"
+        >
+          <form onSubmit={createBotVariable} className="p-5">
+            <h4
+              id="create-variable-title"
+              className="text-sm font-semibold text-zinc-900"
+            >
+              Add bot variable
+            </h4>
+            <p className="mt-1 text-xs leading-5 text-zinc-500">
+              One value shared by every visitor. The placeholder stays fixed
+              once created.
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <label className="block">
+                <span className={labelClass}>Name</span>
+                <input
+                  autoFocus
+                  value={newVariableName}
+                  onChange={(event) => setNewVariableName(event.target.value)}
+                  maxLength={60}
+                  placeholder="Support email"
+                  disabled={creatingVariable}
+                  className={inputClass}
+                />
+                <span className="mt-1 block h-4 text-[10px] text-zinc-400">
+                  {newVariableName.trim() ? (
+                    <>
+                      Variable: {"{"}
+                      {variableKeyPreview}
+                      {"}"}
+                    </>
+                  ) : null}
+                </span>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Value</span>
+                <input
+                  value={newVariableValue}
+                  onChange={(event) => setNewVariableValue(event.target.value)}
+                  maxLength={2000}
+                  placeholder="support@example.com"
+                  disabled={creatingVariable}
+                  className={inputClass}
+                />
+              </label>
+            </div>
+
+            {variableError ? (
+              <p
+                role="alert"
+                className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+              >
+                {variableError}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                className={smallButtonClass}
+                disabled={creatingVariable}
+                onClick={() => {
+                  setCreateVariableOpen(false);
+                  setVariableError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={primaryButtonClass}
+                disabled={creatingVariable || !newVariableName.trim()}
+              >
+                <IconPlus />
+                {creatingVariable ? "Adding…" : "Add variable"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {createAttributeOpen ? (
+        <Modal
+          onClose={() => {
+            if (creatingAttribute) return;
+            setCreateAttributeOpen(false);
+            setAttributeError(null);
+          }}
+          labelledBy="create-attribute-title"
+          widthClass="max-w-md"
+        >
+          <form onSubmit={createAttribute} className="p-5">
+            <h4
+              id="create-attribute-title"
+              className="text-sm font-semibold text-zinc-900"
+            >
+              Add custom attribute
+            </h4>
+            <p className="mt-1 text-xs leading-5 text-zinc-500">
+              An extra detail stored on each contact. The placeholder stays
+              fixed once created.
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <label className="block">
+                <span className={labelClass}>Name</span>
+                <input
+                  autoFocus
+                  value={newAttributeName}
+                  onChange={(event) => setNewAttributeName(event.target.value)}
+                  maxLength={60}
+                  placeholder="Company"
+                  disabled={creatingAttribute}
+                  className={inputClass}
+                />
+                <span className="mt-1 block h-4 text-[10px] text-zinc-400">
+                  {newAttributeName.trim() ? (
+                    <>
+                      Variable: {"{"}
+                      {attributeKeyPreview}
+                      {"}"}
+                    </>
+                  ) : null}
+                </span>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Type</span>
+                <select
+                  value={newAttributeType}
+                  onChange={(event) => setNewAttributeType(event.target.value)}
+                  disabled={creatingAttribute}
+                  className={inputClass}
+                >
+                  {FLOW_PARAMETER_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {FLOW_PARAMETER_TYPE_LABELS[type]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {attributeError ? (
+              <p
+                role="alert"
+                className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+              >
+                {attributeError}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                className={smallButtonClass}
+                disabled={creatingAttribute}
+                onClick={() => {
+                  setCreateAttributeOpen(false);
+                  setAttributeError(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={primaryButtonClass}
+                disabled={creatingAttribute || !newAttributeName.trim()}
+              >
+                <IconPlus />
+                {creatingAttribute ? "Adding…" : "Add attribute"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
 
       {editingAttribute ? (
         <Modal
