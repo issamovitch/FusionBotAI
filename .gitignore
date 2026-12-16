@@ -40,6 +40,9 @@ yarn-error.log*
 # flow uploads (kept on disk, not in git)
 /public/uploads/*
 !/public/uploads/.gitkeep
+# bundled preview sample used by the Style tab live preview
+!/public/uploads/preview/
+!/public/uploads/preview/sample-voice.mp3
 
 # typescript
 *.tsbuildinfo

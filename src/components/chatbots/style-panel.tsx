@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { FontPicker } from "@/components/chatbots/font-picker";
 import { IconCheck, IconCode, IconUpload, IconX } from "@/components/ui/icons";
 import type { ChatbotRow } from "@/lib/chatbots";
 import { toastSuccess } from "@/lib/toast";
@@ -11,7 +12,6 @@ import {
   LAUNCHER_POSITION_OPTIONS,
   WIDGET_CLASS_NAMES,
   WIDGET_CORNER_OPTIONS,
-  WIDGET_FONT_OPTIONS,
   WIDGET_MODE_OPTIONS,
   WIDGET_SIZE_OPTIONS,
   customCssBytes,
@@ -389,28 +389,22 @@ export function StylePanel({
             </p>
           </div>
 
-          <label className="block">
+          <div>
             <span className={labelClass}>Font</span>
-            <select
+            <FontPicker
               value={form.theme.font}
-              onChange={(event) =>
-                updateTheme({ font: event.target.value as WidgetTheme["font"] })
-              }
-              className={inputClass}
-            >
-              {WIDGET_FONT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onChange={(font) => updateTheme({ font })}
+            />
+            <p className="mt-1.5 text-xs text-zinc-500">
+              Self-hosted fonts — only the selected one loads in the widget.
+            </p>
             <span className={`${labelClass} mt-3`}>Mode</span>
             <ChoiceGroup
               value={form.theme.mode}
               options={WIDGET_MODE_OPTIONS}
               onChange={(value) => updateTheme({ mode: value })}
             />
-          </label>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">

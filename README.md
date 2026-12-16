@@ -677,8 +677,16 @@ preview of the real widget on the right. Everything is saved per bot.
   A color picker, hex input and quick swatches; stored in the existing
   `Bot.color` column.
 - **Mode** — light or dark (body, bubbles, cards, inputs, panel background).
-- **Font** — System, Inter, Roboto, Poppins or Open Sans (Google fonts load
-  inside the widget iframe).
+- **Font** — self-hosted fonts (no Google Fonts or CDN requests, GDPR): System,
+  Inter, Roboto, Open Sans, Lato, Nunito, Poppins, Montserrat, DM Sans, Manrope,
+  Quicksand, Rubik, Playfair Display, Merriweather, Cairo, Tajawal and Noto Sans
+  Arabic (Arabic + Latin). The catalog is one config file,
+  `src/lib/widget-fonts.ts`; `.woff2` files live in `public/fonts/` and are
+  referenced as `/fonts/...`. Add a font by dropping its files there and adding
+  an entry to `WIDGET_FONT_OPTIONS`. The picker is a keyboard-accessible custom
+  dropdown grouped Clean, Friendly, Elegant, Arabic + Latin, showing each font
+  name in its own font. The widget only emits `@font-face` rules for the selected
+  font, so it loads only that font from our server.
 - **Bot name, avatar and header subtitle** (e.g. `Online`,
   `Replies in a few minutes`). Avatar uploads use the same data-URL storage as
   Configurations.
@@ -689,8 +697,9 @@ preview of the real widget on the right. Everything is saved per bot.
 - **Reset to defaults** restores the default theme; **Save** persists it.
 
 The theme is applied inside the widget iframe as one `<style>` block generated
-by `src/lib/widget-theme.ts`: CSS variables first, then the `fb-` part classes,
-then the bot's custom CSS last. `public/widget.js` applies the launcher position,
+by `src/lib/widget-theme.ts`: selected-font `@font-face` rules first, then CSS
+variables, the `fb-` part classes, and the bot's custom CSS last.
+`public/widget.js` applies the launcher position,
 launcher icon, panel size, corners and dark panel background from the public
 config (`/api/widget/[publicId]`); custom CSS is never injected into the host
 page.
@@ -698,8 +707,9 @@ page.
 ### Live preview
 
 The preview is the real `/chatbot/[publicId]?preview=1` page in an iframe, with
-sample messages: bot text, visitor text, buttons, a card and a playable audio
-message. The dashboard posts the unsaved form values to the iframe with
+sample messages: bot text, visitor text, buttons, a card and a playable spoken
+audio message served from `/uploads/preview/sample-voice.mp3` (committed via a
+`.gitignore` exception). The dashboard posts the unsaved form values to the iframe with
 `postMessage` (`fusionbot:preview-theme`; the iframe announces
 `fusionbot:preview-ready`), so every change applies instantly without saving.
 Preview mode skips history, realtime and network calls; sending a message or
@@ -788,6 +798,7 @@ src/
     email.ts           # SMTP + dev console fallback
     flows/             # engine, validation, content/logic/action configs, uploads, Stripe node glue
     widget-theme.ts    # widget theme types/defaults, fb- class list, CSS sanitizer and theme CSS generator
+    widget-fonts.ts    # single font catalog (self-hosted /fonts/*.woff2, groups, stacks, @font-face CSS)
     elevenlabs.ts      # per-bot ElevenLabs voices, TTS synthesis and STT (Scribe) calls
     stripe.ts          # per-bot Stripe key, EUR prices, Checkout Sessions, webhook endpoints + signature verification
     jvzoo.ts           # cverify, event key, product → plan mapping

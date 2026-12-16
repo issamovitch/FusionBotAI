@@ -7,13 +7,16 @@
  * names stable — they are documented and users target them in custom CSS.
  */
 
+import {
+  fontFaceCss,
+  fontStack,
+  isWidgetFont,
+  type WidgetFont,
+} from "@/lib/widget-fonts";
+
+export type { WidgetFont };
+
 export type WidgetMode = "light" | "dark";
-export type WidgetFont =
-  | "system"
-  | "inter"
-  | "roboto"
-  | "poppins"
-  | "open-sans";
 export type LauncherPosition = "right" | "left";
 export type WidgetCorners = "rounded" | "square";
 export type WidgetSize = "compact" | "normal" | "large";
@@ -49,44 +52,6 @@ export const WIDGET_MODE_OPTIONS = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const satisfies ReadonlyArray<{ value: WidgetMode; label: string }>;
-
-export const WIDGET_FONT_OPTIONS = [
-  {
-    value: "system",
-    label: "System",
-    stack: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
-    href: null,
-  },
-  {
-    value: "inter",
-    label: "Inter",
-    stack: "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif",
-    href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
-  },
-  {
-    value: "roboto",
-    label: "Roboto",
-    stack: "'Roboto', system-ui, -apple-system, 'Segoe UI', sans-serif",
-    href: "https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap",
-  },
-  {
-    value: "poppins",
-    label: "Poppins",
-    stack: "'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif",
-    href: "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap",
-  },
-  {
-    value: "open-sans",
-    label: "Open Sans",
-    stack: "'Open Sans', system-ui, -apple-system, 'Segoe UI', sans-serif",
-    href: "https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap",
-  },
-] as const satisfies ReadonlyArray<{
-  value: WidgetFont;
-  label: string;
-  stack: string;
-  href: string | null;
-}>;
 
 export const WIDGET_CORNER_OPTIONS = [
   { value: "rounded", label: "Rounded" },
@@ -142,10 +107,6 @@ export function isWidgetMode(value: unknown): value is WidgetMode {
   return value === "light" || value === "dark";
 }
 
-export function isWidgetFont(value: unknown): value is WidgetFont {
-  return WIDGET_FONT_OPTIONS.some((option) => option.value === value);
-}
-
 export function isLauncherPosition(value: unknown): value is LauncherPosition {
   return value === "right" || value === "left";
 }
@@ -156,19 +117,6 @@ export function isWidgetCorners(value: unknown): value is WidgetCorners {
 
 export function isWidgetSize(value: unknown): value is WidgetSize {
   return value === "compact" || value === "normal" || value === "large";
-}
-
-export function fontStack(font: WidgetFont): string {
-  return (
-    WIDGET_FONT_OPTIONS.find((option) => option.value === font)?.stack ??
-    WIDGET_FONT_OPTIONS[0].stack
-  );
-}
-
-export function googleFontHref(font: WidgetFont): string | null {
-  return (
-    WIDGET_FONT_OPTIONS.find((option) => option.value === font)?.href ?? null
-  );
 }
 
 export function customCssBytes(value: string): number {
@@ -351,8 +299,11 @@ export function widgetThemeCss(input: WidgetTheme): string {
   const varBlock = Object.entries(vars)
     .map(([name, value]) => `${name}:${value};`)
     .join("");
+  // Only the selected font's files are referenced by the widget stylesheet.
+  const faces = fontFaceCss(theme.font);
 
   return [
+    faces,
     `.fb-container{${varBlock}display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;background:var(--fb-body-bg);color:var(--fb-text);font-family:var(--fb-font);font-size:var(--fb-font-size);}`,
     `.fb-header{background:var(--fb-accent);color:var(--fb-accent-text);}`,
     `.fb-header button{color:var(--fb-accent-text);}`,

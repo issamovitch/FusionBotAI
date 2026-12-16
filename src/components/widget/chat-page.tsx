@@ -18,7 +18,6 @@ import type { RealtimeMessage } from "@/lib/realtime/types";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { useStickToBottom } from "@/lib/use-stick-to-bottom";
 import {
-  googleFontHref,
   normalizeWidgetTheme,
   widgetThemeCss,
   type WidgetTheme,
@@ -35,9 +34,8 @@ export type PublicChatbot = {
 
 const MAX_RECORDING_SECONDS = 30;
 
-/** A short tone so the preview's audio message is playable. */
-const PREVIEW_AUDIO =
-  "data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YUAGAACAgICAgICAgICAgICAgICAgICAgICBgYGBgYCAgH9/f39/f4CAgIGBgYGBgYGAgH9/f35+f3+AgIGBgoKCgoGAgH9+fn5+fn9/gIGCgoKCgoGBgH9+fn19fn5/gIGCg4ODg4KBgH9+fX19fX5/gIGCg4OEg4KBgH9+fXx8fX1+gIGCg4SEhIOCgX9+fXx8fH1+f4GChISFhISCgX9+fHt7e3x9f4GChIWFhYSDgX9+fHt7e3t9foCChIWGhoWEgoB+fHt6ent8foCChIWGhoaEgoB+fHt6enp7fYCChIaHh4aFg4F+fHp5eXp7fX+ChIaHh4eGhIF/fHp5eHl6fH+BhIaHiIeGhIJ/fHp5eHh5e36Bg4aHiIiHhYJ/fXp4eHh5e32Ag4aIiYmIhoOAfXp4d3d4en2Ag4aIiYmIhoSBfXp4d3d3eXx/goWIiYqJh4SBfnt4d3Z3eXt+goWIioqKiIWCfnt4dnZ2eHp+gYWIiouKiYaDf3t4dnV2d3p9gYSHiouLiYeDgHx5dnV1dnl8gISHiouLioiEgHx5dnV0dnh7f4OHiouMi4iFgX15dnR0dXd7foOGioyMi4mGgn56d3R0dHZ6foKGiYyNjIqHg356d3RzdHZ5fYGFiYyNjYuIhH97d3Rzc3V4fICFiYyNjYuIhYB7d3Vzc3R3e4CEiIuNjYyJhYF8eHVzcnR2en+DiIuNjo2KhoJ9eXVzcnN1eX6Dh4uNjo2Lh4N+eXVzcnJ1eH2Ch4qNjo6MiIR/enZzcnJ0d3yBhoqNjo6MiYWAe3ZzcXJzd3uAhYmNj4+NioWAe3dzcXFzdnp/hImMj4+Oi4aBfHh0cXFydXl+g4iMjo+Oi4eCfXh0cnFydHh9goeMjo+PjIiDfnl1cnFxc3d8gYeLjo+PjYmEf3p1cnFxc3Z7gIaKjo+PjYqFgHt2cnFwcnZ6gIWKjY+QjouGgXx3c3FwcnV5f4SJjY+Qj4yHgn13c3FwcXR4foOIjI+Qj4yIg354dHFwcXN3fYKHjI+Qj42JhH55dXJwcXN3fIGGi46QkI6KhX96dXJwcHJ2e4CFio6QkI6LhoF7dnJwcHJ1en+EiY2PkI6Lh4J8d3NxcHF0eX6DiY2PkI+MiIJ9eHRxcHF0eH2CiIyPkI+NiYN+eXRxcHFzd3yBh4uOkI+NiYR/enVycHFzdnuAhoqOkI+OioWAe3ZzcXFydnqAhYqNj4+Oi4aBfHdzcXFydXl/hImNj4+Oi4eCfXh0cXFydHl+g4iMjo+OjIiDfnl1cnFydHh9goeLjo+PjIiEf3p1cnFxdHd8gYaKjY+PjYmFgHt2c3Fxc3d7gIWJjY6PjYqFgHt3dHJyc3Z6f4SJjI6OjYqGgXx4dHJyc3Z5foOIi46OjYuHgn15dXNyc3V5fYKHi42OjYuHg356dnNyc3V4fYGGioyOjYuIhH97d3Rzc3V4fICFiYyNjYuJhYB7eHVzc3R3e4CEiIuNjYyJhYF8eHVzc3R3e3+Dh4qMjYyJhoJ9eXZ0c3R3en6ChoqMjIyJhoJ+end1dHR2en2ChYmLjIyKh4N/e3h1dHV2eX2BhYiKjIuKh4SAfHh2dXV2eXyAhIeKi4uKh4SAfXl3dXV2eXx/g4aJiouKiIWBfXp3dnV2eHt/goaIioqKiIWCfnt4dnZ2eHt+goWHiYqJiIWCf3x5d3Z3eHt+gYSHiYmJiIaDf3x6eHd3eHp9gIOGiImJiIaDgH16eHd3eHp9gIOFh4iIiIaDgX57eXh4eXp9f4KFh4iIh4aEgX58enl4eXp8f4GEhoeIh4aEgX98enl5eXp8foGDhYaHh4aEgn99e3p5eXp8foCDhYaGhoWEgoB+fHp6ent8foCChIWGhoWEgoB+fHt6ent8foCCg4WFhYWEgoF/fXx7e3t8fn+Bg4SFhYWEgoF/fnx8e3x8fn+BgoOEhISDgoF/fn18fHx9fn+AgoODhISDgoGAf359fH19fn+AgYKDg4ODgoGAf359fX19fn+AgYKCg4OCgoGAf39+fn5+fn+AgYGCgoKCgoGAgH9+fn5+f3+AgIGBgoKBgYGAgH9/f39/f3+AgICBgYGBgYGAgIB/f39/f4CAgICAgICAgICAgICAgICAgICA";
+/** Served from `public/uploads/preview/` so `safeMediaUrl` accepts it. */
+const PREVIEW_AUDIO = "/uploads/preview/sample-voice.mp3";
 
 function formatRecordTime(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -214,7 +212,6 @@ export function ChatPage({
   const recordDiscardRef = useRef(false);
 
   const css = useMemo(() => widgetThemeCss(theme), [theme]);
-  const fontHref = googleFontHref(theme.font);
   const displayName = previewName ?? bot.name;
   const displayAvatar =
     previewAvatar !== undefined ? previewAvatar : bot.avatarUrl;
@@ -837,7 +834,6 @@ export function ChatPage({
   return (
     <div className="fb-container flex h-dvh w-full flex-col overflow-hidden">
       <style>{css}</style>
-      {fontHref ? <link rel="stylesheet" href={fontHref} /> : null}
 
       <header className="fb-header relative flex shrink-0 items-center gap-3 px-4 py-3">
         <span className="fb-avatar flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden">

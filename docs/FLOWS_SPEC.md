@@ -245,7 +245,14 @@ Theme fields:
 
 - **Brand color:** header, visitor bubbles, buttons, send button and launcher.
 - **Mode:** light or dark.
-- **Font:** System, Inter, Roboto, Poppins or Open Sans.
+- **Font:** self-hosted, no Google Fonts/CDN requests (GDPR). System, Inter, Roboto, Open Sans,
+  Lato, Nunito, Poppins, Montserrat, DM Sans, Manrope, Quicksand, Rubik, Playfair Display,
+  Merriweather, Cairo, Tajawal and Noto Sans Arabic (the last three include Arabic + Latin).
+  The list lives in one config file, `src/lib/widget-fonts.ts`, with files in `public/fonts/`.
+  The Style tab uses a keyboard-accessible custom dropdown grouped as Clean, Friendly, Elegant
+  and Arabic + Latin, with each font name shown in its own font. The widget's theme stylesheet
+  includes `@font-face` rules only for the selected font, so it loads only that font from our
+  server.
 - **Bot name, avatar and header subtitle** (e.g. "Online", "Replies in a few minutes").
 - **Launcher icon** (default, bot avatar or uploaded image) and **position** (bottom right or
   bottom left).
@@ -254,9 +261,10 @@ Theme fields:
 - **Reset to defaults** and **Save**.
 
 Live preview: the real `/chatbot/[publicId]?preview=1` page in an iframe, showing sample messages
-(bot text, visitor text, buttons, a card, an audio message) and updating instantly as the form
-changes. Preview mode makes no history, realtime or AI calls and simulates replies locally. A
-Desktop / Mobile switch changes the preview size.
+(bot text, visitor text, buttons, a card, and a playable audio message served from
+`/uploads/preview/sample-voice.mp3`) and updating instantly as the form changes. Preview mode makes
+no history, realtime or AI calls and simulates replies locally. A Desktop / Mobile switch changes
+the preview size.
 
 Custom CSS:
 
