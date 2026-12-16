@@ -9,6 +9,7 @@ import {
   IconWarning,
   IconX,
 } from "@/components/ui/icons";
+import { DEFAULT_FLOW_MESSAGE_DELAY_MS } from "@/lib/flows/delays";
 import type {
   MessagePayload,
   PayloadButton,
@@ -264,9 +265,10 @@ export function TestChatPanel({
           ? Math.max(0, message.delayBeforeMs ?? 0)
           : 0;
       if (delay > 0) {
-        setTyping(true);
+        const showTyping = delay > DEFAULT_FLOW_MESSAGE_DELAY_MS;
+        if (showTyping) setTyping(true);
         await sleep(delay);
-        setTyping(false);
+        if (showTyping) setTyping(false);
       }
       setMessages((current) =>
         current.some((entry) => entry.id === message.id)

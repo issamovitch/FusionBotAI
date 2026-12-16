@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
+import { DEFAULT_FLOW_MESSAGE_DELAY_MS } from "@/lib/flows/delays";
 import type { MessagePayload } from "@/lib/flows/message-payload";
 import { broadcastMessage } from "@/lib/realtime/events";
 import type { RealtimeMessage } from "@/lib/realtime/types";
@@ -38,8 +39,16 @@ export async function persistFlowMessages({
   /** Real time at which each message becomes visible to other clients. */
   let elapsedMs = 0;
 
-  for (const message of messages) {
-    const delay = Math.max(0, message.delayBeforeMs ?? 0);
+  for (const [index, message] of messages.entries()) {
+    const explicitDelay = Math.max(0, message.delayBeforeMs ?? 0);
+    // Even without a Typing delay node, reveal consecutive node messages with
+    // a small default pause so they appear one after another.
+    const delay =
+      explicitDelay > 0
+        ? explicitDelay
+        : index > 0
+          ? DEFAULT_FLOW_MESSAGE_DELAY_MS
+          : 0;
     elapsedMs += delay;
 
     const row = await db.message.create({

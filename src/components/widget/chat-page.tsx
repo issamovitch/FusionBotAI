@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { FlowMessage } from "@/components/flows/flow-message";
 import { IconTrash } from "@/components/ui/icons";
+import { DEFAULT_FLOW_MESSAGE_DELAY_MS } from "@/lib/flows/delays";
 import type {
   MessagePayload,
   PayloadButton,
@@ -261,9 +262,12 @@ export function ChatPage({
           ? 0
           : Math.max(0, message.delayBeforeMs ?? 0);
       if (delay > 0) {
-        setTyping(true);
+        // Only explicit Typing delay nodes show the typing indicator; the
+        // default 0.2s stagger just spaces consecutive messages out.
+        const showTyping = delay > DEFAULT_FLOW_MESSAGE_DELAY_MS;
+        if (showTyping) setTyping(true);
         await sleep(delay);
-        setTyping(false);
+        if (showTyping) setTyping(false);
       }
       applyIncoming(message);
     }

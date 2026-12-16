@@ -80,6 +80,9 @@ and on the contact page.
 | Embed | Iframe or custom HTML, sandboxed |
 | Typing delay | A pause with the typing indicator |
 
+Consecutive node messages in the same chat turn are always shown at least 0.2 seconds apart by
+default; a Typing delay node overrides that default for the next message.
+
 ### Logic nodes
 
 | Node | What it does |

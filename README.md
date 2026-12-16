@@ -558,8 +558,10 @@ from a bot's **Flows** and **Variables** tabs.
   deletes its messages.
 - Typing delays are reveal metadata on the response, not a server sleep: the
   widget shows messages before the delay immediately, then the typing indicator,
-  then the next messages. History always loads instantly. Delayed broadcasts
-  keep other open clients in the same order.
+  then the next messages. Consecutive node messages also get a default 0.2 s
+  stagger when no Typing delay node is set, without flashing the typing
+  indicator. History always loads instantly. Delayed broadcasts keep other open
+  clients in the same order.
 - Rich messages are stored in `Message.payload`; `Message.content` stays plain
   text for history/AI context.
 - The widget header has a three-line menu next to Close with **Delete
