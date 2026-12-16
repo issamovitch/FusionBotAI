@@ -24,7 +24,7 @@ function ButtonGroup({
   quick = false,
 }: {
   buttons: PayloadButton[];
-  accent: string;
+  accent?: string;
   interactive: boolean;
   onAction?: (button: PayloadButton) => void;
   quick?: boolean;
@@ -43,15 +43,17 @@ function ButtonGroup({
           type="button"
           disabled={!interactive}
           onClick={() => onAction?.(button)}
+          // The widget styles `.fb-quick-reply` from the theme; dashboard
+          // previews (contact page, test chat) pass the accent directly.
           style={
-            quick && interactive
+            quick && accent
               ? { borderColor: accent, color: accent }
               : undefined
           }
           className={
             quick
-              ? "rounded-full border bg-white px-2.5 py-1 text-[11px] font-semibold transition enabled:hover:bg-zinc-50 disabled:cursor-default"
-              : "w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-center text-[11px] font-semibold text-zinc-700 transition enabled:hover:bg-zinc-50 disabled:cursor-default"
+              ? "fb-quick-reply rounded-full border bg-white px-2.5 py-1 text-[11px] font-semibold transition enabled:hover:bg-zinc-50 disabled:cursor-default"
+              : "fb-button w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-center text-[11px] font-semibold text-zinc-700 transition enabled:hover:bg-zinc-50 disabled:cursor-default"
           }
         >
           {button.label}
@@ -63,7 +65,9 @@ function ButtonGroup({
 
 function Caption({ text }: { text: string }) {
   if (!text) return null;
-  return <p className="text-[11px] leading-4 text-zinc-600">{text}</p>;
+  return (
+    <p className="fb-caption text-[11px] leading-4 text-zinc-600">{text}</p>
+  );
 }
 
 function CardBody({
@@ -74,7 +78,7 @@ function CardBody({
   widthClass = "",
 }: {
   card: PayloadCard;
-  accent: string;
+  accent?: string;
   interactive: boolean;
   onAction?: (button: PayloadButton) => void;
   widthClass?: string;
@@ -82,7 +86,7 @@ function CardBody({
   const image = safeMediaUrl(card.imageUrl);
   return (
     <div
-      className={`overflow-hidden rounded-xl border border-zinc-200 bg-white ${widthClass}`}
+      className={`fb-card overflow-hidden rounded-xl border border-zinc-200 bg-white ${widthClass}`}
     >
       {image ? (
         <img
@@ -93,9 +97,11 @@ function CardBody({
         />
       ) : null}
       <div className="space-y-1.5 px-2.5 py-2">
-        <p className="text-xs font-bold text-zinc-900">{card.title}</p>
+        <p className="fb-card-title text-xs font-bold text-zinc-900">
+          {card.title}
+        </p>
         {card.text ? (
-          <p className="whitespace-pre-wrap break-words text-[11px] leading-4 text-zinc-600">
+          <p className="fb-card-text whitespace-pre-wrap break-words text-[11px] leading-4 text-zinc-600">
             {card.text}
           </p>
         ) : null}
@@ -141,7 +147,7 @@ function ListRow({ item }: { item: PayloadListItem }) {
 export function FlowMessage({
   text,
   payload,
-  accent = "#6366f1",
+  accent,
   onAction,
   autoPlayAudio = false,
 }: {
@@ -172,7 +178,7 @@ export function FlowMessage({
             controls
             preload="metadata"
             autoPlay={autoPlayAudio}
-            className="w-full"
+            className="fb-audio w-full"
           />
         ) : (
           <p className="text-[11px] text-zinc-500">The audio is unavailable.</p>
@@ -255,7 +261,7 @@ export function FlowMessage({
     return (
       <div className="space-y-1.5">
         {audio ? (
-          <audio src={audio} controls className="w-full" />
+          <audio src={audio} controls className="fb-audio w-full" />
         ) : (
           <p className="text-[11px] text-zinc-500">The audio is unavailable.</p>
         )}
@@ -274,7 +280,7 @@ export function FlowMessage({
             target="_blank"
             rel="noopener noreferrer"
             download={parsed.fileName || undefined}
-            className="flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-50"
+            className="fb-button flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-50"
           >
             <span aria-hidden>↓</span>
             <span className="truncate">{parsed.fileName || "Download file"}</span>
@@ -300,7 +306,7 @@ export function FlowMessage({
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="block overflow-hidden rounded-xl border border-zinc-200 bg-white transition hover:bg-zinc-50"
+            className="fb-card block overflow-hidden rounded-xl border border-zinc-200 bg-white transition hover:bg-zinc-50"
           >
             {image ? (
               <img
@@ -311,11 +317,11 @@ export function FlowMessage({
               />
             ) : null}
             <div className="space-y-0.5 px-2.5 py-2">
-              <p className="line-clamp-2 text-xs font-bold text-zinc-900">
+              <p className="fb-card-title line-clamp-2 text-xs font-bold text-zinc-900">
                 {parsed.title || parsed.url}
               </p>
               {parsed.description ? (
-                <p className="line-clamp-2 text-[11px] leading-4 text-zinc-600">
+                <p className="fb-card-text line-clamp-2 text-[11px] leading-4 text-zinc-600">
                   {parsed.description}
                 </p>
               ) : null}
@@ -344,7 +350,7 @@ export function FlowMessage({
 
   if (parsed.kind === "carousel") {
     return (
-      <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1">
+      <div className="fb-carousel -mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1">
         {parsed.cards.map((card, index) => (
           <CardBody
             key={`${card.title}-${index}`}
@@ -370,7 +376,7 @@ export function FlowMessage({
             {parsed.text}
           </p>
         ) : null}
-        <ul className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+        <ul className="fb-list overflow-hidden rounded-xl border border-zinc-200 bg-white">
           {parsed.items.map((item, index) => (
             <ListRow key={`${item.title}-${index}`} item={item} />
           ))}

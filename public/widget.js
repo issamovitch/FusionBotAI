@@ -130,18 +130,20 @@
 
   var CSS = [
     "#fb-widget{position:fixed;right:20px;bottom:20px;z-index:2147483000;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
+    "#fb-widget.fb-left{right:auto;left:20px}",
     "#fb-widget *{box-sizing:border-box}",
-    ".fb-launcher{position:relative;display:flex;align-items:center;justify-content:center;width:64px;height:64px;padding:0;border:0;border-radius:999px;overflow:hidden;cursor:pointer;background:var(--fb-accent,#4f46e5);box-shadow:0 14px 34px -10px rgba(15,23,42,.45);opacity:0;transition:opacity .15s ease,transform .18s ease,box-shadow .18s ease}",
+    ".fb-launcher{position:relative;display:flex;align-items:center;justify-content:center;width:64px;height:64px;padding:0;border:0;border-radius:var(--fb-launcher-radius,999px);overflow:hidden;cursor:pointer;background:var(--fb-accent,#4f46e5);box-shadow:0 14px 34px -10px rgba(15,23,42,.45);opacity:0;transition:opacity .15s ease,transform .18s ease,box-shadow .18s ease}",
     "#fb-widget.fb-ready .fb-launcher{opacity:1}",
     ".fb-launcher:hover{transform:translateY(-2px);box-shadow:0 20px 40px -12px rgba(15,23,42,.5)}",
     ".fb-launcher:active{transform:translateY(0)}",
     ".fb-launcher:focus-visible{outline:3px solid rgba(255,255,255,.85);outline-offset:3px}",
     ".fb-launcher-icon{display:flex;align-items:center;justify-content:center;color:#fff}",
-    ".fb-launcher-logo{position:absolute;inset:0;width:100%;height:100%;border-radius:999px;object-fit:cover;pointer-events:none}",
-    ".fb-panel{position:absolute;right:0;bottom:84px;width:400px;height:620px;max-width:calc(100vw - 40px);max-height:calc(100vh - 130px);overflow:hidden;border-radius:18px;background:#fff;border:1px solid #e4e4e7;box-shadow:0 28px 70px -24px rgba(15,23,42,.4);opacity:0;visibility:hidden;transform:translateY(14px) scale(.985);transition:opacity .18s ease,transform .18s ease,visibility .18s}",
+    ".fb-launcher-logo{position:absolute;inset:0;width:100%;height:100%;border-radius:var(--fb-launcher-radius,999px);object-fit:cover;pointer-events:none}",
+    ".fb-panel{position:absolute;right:0;bottom:84px;width:var(--fb-panel-w,400px);height:var(--fb-panel-h,620px);max-width:calc(100vw - 40px);max-height:calc(100vh - 130px);overflow:hidden;border-radius:var(--fb-panel-radius,18px);background:var(--fb-panel-bg,#fff);border:1px solid var(--fb-panel-border,#e4e4e7);box-shadow:0 28px 70px -24px rgba(15,23,42,.4);opacity:0;visibility:hidden;transform:translateY(14px) scale(.985);transition:opacity .18s ease,transform .18s ease,visibility .18s}",
+    "#fb-widget.fb-left .fb-panel{right:auto;left:0}",
     ".fb-panel.fb-open{opacity:1;visibility:visible;transform:translateY(0) scale(1)}",
-    ".fb-frame{display:block;width:100%;height:100%;border:0;background:#fff}",
-    "@media (max-width:520px){#fb-widget{right:16px;bottom:16px}.fb-panel{position:fixed;inset:0;width:auto;height:100%;max-width:none;max-height:none;border:0;border-radius:0}#fb-widget.fb-is-open .fb-launcher{display:none}}",
+    ".fb-frame{display:block;width:100%;height:100%;border:0;background:var(--fb-panel-bg,#fff)}",
+    "@media (max-width:520px){#fb-widget{right:16px;bottom:16px}#fb-widget.fb-left{right:auto;left:16px}.fb-panel{position:fixed;inset:0;width:auto;height:100%;max-width:none;max-height:none;border:0;border-radius:0}#fb-widget.fb-left .fb-panel{right:0;left:0}#fb-widget.fb-is-open .fb-launcher{display:none}}",
     "@media (prefers-reduced-motion:reduce){.fb-launcher,.fb-panel{transition:none}}",
   ].join("");
 
@@ -250,6 +252,50 @@
     if (logo.complete && logo.naturalWidth > 0) reveal();
   }
 
+  var PANEL_SIZES = {
+    compact: [340, 520],
+    normal: [400, 620],
+    large: [460, 720],
+  };
+
+  /** Applies the Style tab theme to the launcher and panel shell. */
+  function applyTheme(bot) {
+    var theme = (bot && bot.theme) || {};
+    var accent = theme.color || (bot && bot.color) || "#4f46e5";
+    root.style.setProperty("--fb-accent", accent);
+
+    root.classList.toggle(
+      "fb-left",
+      theme.launcherPosition === "left",
+    );
+
+    var rounded = theme.corners !== "square";
+    root.style.setProperty(
+      "--fb-panel-radius",
+      rounded ? "18px" : "0px",
+    );
+    root.style.setProperty(
+      "--fb-launcher-radius",
+      rounded ? "999px" : "12px",
+    );
+
+    var size =
+      PANEL_SIZES[theme.size] || PANEL_SIZES.normal;
+    root.style.setProperty("--fb-panel-w", size[0] + "px");
+    root.style.setProperty("--fb-panel-h", size[1] + "px");
+
+    var dark = theme.mode === "dark";
+    root.style.setProperty("--fb-panel-bg", dark ? "#18181b" : "#ffffff");
+    root.style.setProperty(
+      "--fb-panel-border",
+      dark ? "#3f3f46" : "#e4e4e7",
+    );
+
+    var src =
+      theme.launcherIconUrl || (bot && bot.avatarUrl) || DEFAULT_LOGO;
+    showLogo(src.charAt(0) === "/" ? origin + src : src);
+  }
+
   fetch(origin + "/api/widget/" + encodeURIComponent(botId), {
     method: "GET",
     headers: { Accept: "application/json" },
@@ -259,10 +305,7 @@
       return response.json();
     })
     .then(function (data) {
-      var bot = data && data.bot;
-      if (bot && bot.color) root.style.setProperty("--fb-accent", bot.color);
-      var src = bot && bot.avatarUrl ? bot.avatarUrl : DEFAULT_LOGO;
-      showLogo(src.charAt(0) === "/" ? origin + src : src);
+      applyTheme(data && data.bot);
     })
     .catch(function () {
       console.warn("[FusionBot] Could not load the chatbot config.");

@@ -1,19 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { FlowMessage } from "@/components/flows/flow-message";
 import { IconTrash } from "@/components/ui/icons";
 import { DEFAULT_FLOW_MESSAGE_DELAY_MS } from "@/lib/flows/delays";
 import { safeMediaUrl } from "@/lib/flows/media";
 import {
+  buttonsPayload,
+  cardPayload,
   mediaPayload,
+  voicePayload,
   type MessagePayload,
   type PayloadButton,
 } from "@/lib/flows/message-payload";
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { useStickToBottom } from "@/lib/use-stick-to-bottom";
+import {
+  googleFontHref,
+  normalizeWidgetTheme,
+  widgetThemeCss,
+  type WidgetTheme,
+} from "@/lib/widget-theme";
 
 export type PublicChatbot = {
   name: string;
@@ -25,6 +34,10 @@ export type PublicChatbot = {
 };
 
 const MAX_RECORDING_SECONDS = 30;
+
+/** A short tone so the preview's audio message is playable. */
+const PREVIEW_AUDIO =
+  "data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YUAGAACAgICAgICAgICAgICAgICAgICAgICBgYGBgYCAgH9/f39/f4CAgIGBgYGBgYGAgH9/f35+f3+AgIGBgoKCgoGAgH9+fn5+fn9/gIGCgoKCgoGBgH9+fn19fn5/gIGCg4ODg4KBgH9+fX19fX5/gIGCg4OEg4KBgH9+fXx8fX1+gIGCg4SEhIOCgX9+fXx8fH1+f4GChISFhISCgX9+fHt7e3x9f4GChIWFhYSDgX9+fHt7e3t9foCChIWGhoWEgoB+fHt6ent8foCChIWGhoaEgoB+fHt6enp7fYCChIaHh4aFg4F+fHp5eXp7fX+ChIaHh4eGhIF/fHp5eHl6fH+BhIaHiIeGhIJ/fHp5eHh5e36Bg4aHiIiHhYJ/fXp4eHh5e32Ag4aIiYmIhoOAfXp4d3d4en2Ag4aIiYmIhoSBfXp4d3d3eXx/goWIiYqJh4SBfnt4d3Z3eXt+goWIioqKiIWCfnt4dnZ2eHp+gYWIiouKiYaDf3t4dnV2d3p9gYSHiouLiYeDgHx5dnV1dnl8gISHiouLioiEgHx5dnV0dnh7f4OHiouMi4iFgX15dnR0dXd7foOGioyMi4mGgn56d3R0dHZ6foKGiYyNjIqHg356d3RzdHZ5fYGFiYyNjYuIhH97d3Rzc3V4fICFiYyNjYuIhYB7d3Vzc3R3e4CEiIuNjYyJhYF8eHVzcnR2en+DiIuNjo2KhoJ9eXVzcnN1eX6Dh4uNjo2Lh4N+eXVzcnJ1eH2Ch4qNjo6MiIR/enZzcnJ0d3yBhoqNjo6MiYWAe3ZzcXJzd3uAhYmNj4+NioWAe3dzcXFzdnp/hImMj4+Oi4aBfHh0cXFydXl+g4iMjo+Oi4eCfXh0cnFydHh9goeMjo+PjIiDfnl1cnFxc3d8gYeLjo+PjYmEf3p1cnFxc3Z7gIaKjo+PjYqFgHt2cnFwcnZ6gIWKjY+QjouGgXx3c3FwcnV5f4SJjY+Qj4yHgn13c3FwcXR4foOIjI+Qj4yIg354dHFwcXN3fYKHjI+Qj42JhH55dXJwcXN3fIGGi46QkI6KhX96dXJwcHJ2e4CFio6QkI6LhoF7dnJwcHJ1en+EiY2PkI6Lh4J8d3NxcHF0eX6DiY2PkI+MiIJ9eHRxcHF0eH2CiIyPkI+NiYN+eXRxcHFzd3yBh4uOkI+NiYR/enVycHFzdnuAhoqOkI+OioWAe3ZzcXFydnqAhYqNj4+Oi4aBfHdzcXFydXl/hImNj4+Oi4eCfXh0cXFydHl+g4iMjo+OjIiDfnl1cnFydHh9goeLjo+PjIiEf3p1cnFxdHd8gYaKjY+PjYmFgHt2c3Fxc3d7gIWJjY6PjYqFgHt3dHJyc3Z6f4SJjI6OjYqGgXx4dHJyc3Z5foOIi46OjYuHgn15dXNyc3V5fYKHi42OjYuHg356dnNyc3V4fYGGioyOjYuIhH97d3Rzc3V4fICFiYyNjYuJhYB7eHVzc3R3e4CEiIuNjYyJhYF8eHVzc3R3e3+Dh4qMjYyJhoJ9eXZ0c3R3en6ChoqMjIyJhoJ+end1dHR2en2ChYmLjIyKh4N/e3h1dHV2eX2BhYiKjIuKh4SAfHh2dXV2eXyAhIeKi4uKh4SAfXl3dXV2eXx/g4aJiouKiIWBfXp3dnV2eHt/goaIioqKiIWCfnt4dnZ2eHt+goWHiYqJiIWCf3x5d3Z3eHt+gYSHiYmJiIaDf3x6eHd3eHp9gIOGiImJiIaDgH16eHd3eHp9gIOFh4iIiIaDgX57eXh4eXp9f4KFh4iIh4aEgX58enl4eXp8f4GEhoeIh4aEgX98enl5eXp8foGDhYaHh4aEgn99e3p5eXp8foCDhYaGhoWEgoB+fHp6ent8foCChIWGhoWEgoB+fHt6ent8foCCg4WFhYWEgoF/fXx7e3t8fn+Bg4SFhYWEgoF/fnx8e3x8fn+BgoOEhISDgoF/fn18fHx9fn+AgoODhISDgoGAf359fH19fn+AgYKDg4ODgoGAf359fX19fn+AgYKCg4OCgoGAf39+fn5+fn+AgYGCgoKCgoGAgH9+fn5+f3+AgIGBgoKBgYGAgH9/f39/f3+AgICBgYGBgYGAgIB/f39/f4CAgICAgICAgICAgICAgICAgICA";
 
 function formatRecordTime(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -65,6 +78,50 @@ function newId(): string {
     : `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** Sample thread shown in the dashboard preview (no network calls). */
+function previewMessages(): Message[] {
+  return [
+    {
+      key: "preview-bot-text",
+      text: "Hi! How can I help you today?",
+      from: "bot",
+    },
+    {
+      key: "preview-visitor-text",
+      text: "I'd like to see your plans.",
+      from: "user",
+    },
+    {
+      key: "preview-buttons",
+      text: "Pick an option:",
+      from: "bot",
+      payload: buttonsPayload("Pick an option:", [
+        { label: "See pricing", action: { type: "url", url: "#" } },
+        { label: "Talk to a human", action: { type: "url", url: "#" } },
+      ]),
+    },
+    {
+      key: "preview-card",
+      text: "Starter plan",
+      from: "bot",
+      payload: cardPayload({
+        imageUrl: "",
+        title: "Starter plan",
+        text: "Everything you need to get going.",
+        buttons: [
+          { label: "Choose Starter", action: { type: "url", url: "#" } },
+        ],
+      }),
+    },
+    {
+      key: "preview-audio",
+      text: "Here is a sample voice reply.",
+      from: "bot",
+      payload: voicePayload("Here is a sample voice reply.", PREVIEW_AUDIO),
+    },
+  ];
+}
+
 /** Standalone page: the same cb_vid contract as the embed script. */
 function localVisitorId(): string {
   try {
@@ -102,17 +159,31 @@ function localVisitorId(): string {
 export function ChatPage({
   bot,
   publicId,
+  theme: initialTheme,
   embed = false,
+  preview = false,
   visitorId,
 }: {
   bot: PublicChatbot;
   publicId: string;
+  theme: WidgetTheme;
   embed?: boolean;
+  /** Style tab preview: sample thread, live theme messages, no network. */
+  preview?: boolean;
   visitorId?: string | null;
 }) {
-  const [messages, setMessages] = useState<Message[]>([
-    { key: "welcome", text: bot.welcomeMessage, from: "bot" },
-  ]);
+  const [theme, setTheme] = useState<WidgetTheme>(() =>
+    normalizeWidgetTheme(initialTheme),
+  );
+  const [previewName, setPreviewName] = useState<string | null>(null);
+  const [previewAvatar, setPreviewAvatar] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [messages, setMessages] = useState<Message[]>(() =>
+    preview
+      ? previewMessages()
+      : [{ key: "welcome", text: bot.welcomeMessage, from: "bot" }],
+  );
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -142,9 +213,47 @@ export function ChatPage({
   const recordTimerRef = useRef<number | null>(null);
   const recordDiscardRef = useRef(false);
 
-  const accent = bot.color || "#6366f1";
+  const css = useMemo(() => widgetThemeCss(theme), [theme]);
+  const fontHref = googleFontHref(theme.font);
+  const displayName = previewName ?? bot.name;
+  const displayAvatar =
+    previewAvatar !== undefined ? previewAvatar : bot.avatarUrl;
+  const showRecord = preview || Boolean(bot.sttEnabled);
 
   useStickToBottom(listRef, contentRef);
+
+  // The Style tab posts the unsaved form values into this iframe.
+  useEffect(() => {
+    if (!preview) return;
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as {
+        type?: unknown;
+        theme?: unknown;
+        name?: unknown;
+        avatarUrl?: unknown;
+      } | null;
+      if (!data || data.type !== "fusionbot:preview-theme") return;
+      setTheme(normalizeWidgetTheme(data.theme));
+      if (typeof data.name === "string") setPreviewName(data.name);
+      if (data.avatarUrl === null || typeof data.avatarUrl === "string") {
+        setPreviewAvatar(data.avatarUrl as string | null);
+      }
+    }
+    window.addEventListener("message", onMessage);
+    const announce = () => {
+      window.parent?.postMessage(
+        { type: "fusionbot:preview-ready" },
+        window.location.origin,
+      );
+    };
+    announce();
+    const timer = window.setTimeout(announce, 400);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.clearTimeout(timer);
+    };
+  }, [preview]);
 
   useEffect(() => {
     if (sending || !refocusRef.current) return;
@@ -178,7 +287,7 @@ export function ChatPage({
 
   // Load the visitor's previous messages so a reload keeps the thread.
   useEffect(() => {
-    if (!visitor) return;
+    if (preview || !visitor) return;
     let cancelled = false;
 
     fetch(
@@ -228,7 +337,7 @@ export function ChatPage({
     return () => {
       cancelled = true;
     };
-  }, [publicId, visitor]);
+  }, [preview, publicId, visitor]);
 
   function applyIncoming(message: RealtimeMessage) {
     if (
@@ -266,12 +375,13 @@ export function ChatPage({
   // Live conversation: admin replies and bot replies arrive instantly, and
   // the visitor's own messages are echoed to any other open widget tab.
   useRealtime({
-    tokenUrl: visitor
-      ? `/api/realtime/visitor?botId=${encodeURIComponent(
-          publicId,
-        )}&visitorId=${encodeURIComponent(visitor)}&channel=web`
-      : null,
-    enabled: Boolean(visitor && contactId),
+    tokenUrl:
+      !preview && visitor
+        ? `/api/realtime/visitor?botId=${encodeURIComponent(
+            publicId,
+          )}&visitorId=${encodeURIComponent(visitor)}&channel=web`
+        : null,
+    enabled: !preview && Boolean(visitor && contactId),
     onEvent: (event) => {
       if (event.type === "handoff") {
         if (!contactId || event.contactId === contactId) {
@@ -375,7 +485,7 @@ export function ChatPage({
   }
 
   async function startRecording() {
-    if (sending || recording) return;
+    if (preview || sending || recording) return;
     setVoiceError(null);
     if (
       typeof navigator === "undefined" ||
@@ -460,7 +570,7 @@ export function ChatPage({
   }
 
   async function sendVoice(blob: Blob) {
-    if (!visitor || sending) return;
+    if (preview || !visitor || sending) return;
     const clientId = newId();
     const localUrl = URL.createObjectURL(blob);
     const localFile = voiceFileFromBlob(blob);
@@ -536,6 +646,13 @@ export function ChatPage({
 
   /** Resets the thread on this device and in the database to the welcome message. */
   async function deleteConversation() {
+    if (preview) {
+      setMenuOpen(false);
+      setMessages(previewMessages());
+      setDraft("");
+      setTyping(false);
+      return;
+    }
     if (!visitor || deleting) return;
     setMenuOpen(false);
     setDeleting(true);
@@ -572,7 +689,21 @@ export function ChatPage({
 
   async function sendText(raw: string) {
     const text = raw.trim();
-    if (!text || sending || !visitor) return;
+    if (!text) return;
+
+    if (preview) {
+      addMessage(text, "user");
+      setDraft("");
+      window.setTimeout(() => {
+        addMessage(
+          "This is a live preview. Real visitors get your AI replies here.",
+          "bot",
+        );
+      }, 350);
+      return;
+    }
+
+    if (sending || !visitor) return;
 
     const clientId = newId();
     addMessage(text, "user", `local:${clientId}`);
@@ -641,6 +772,13 @@ export function ChatPage({
   }
 
   async function runButton(button: PayloadButton) {
+    if (preview) {
+      addMessage(
+        `This is a preview — “${button.label}” works in the live widget.`,
+        "bot",
+      );
+      return;
+    }
     if (!visitor || sending || handedOff) return;
     beginTurn();
 
@@ -690,26 +828,26 @@ export function ChatPage({
   const avatar = (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={bot.avatarUrl || "/fusionbot-logo.svg"}
+      src={displayAvatar || "/fusionbot-logo.svg"}
       alt=""
       className="h-full w-full object-cover"
     />
   );
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-white">
-      <header
-        className="relative flex shrink-0 items-center gap-3 px-4 py-3 text-white"
-        style={{ backgroundColor: accent }}
-      >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/20">
+    <div className="fb-container flex h-dvh w-full flex-col overflow-hidden">
+      <style>{css}</style>
+      {fontHref ? <link rel="stylesheet" href={fontHref} /> : null}
+
+      <header className="fb-header relative flex shrink-0 items-center gap-3 px-4 py-3">
+        <span className="fb-avatar flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden">
           {avatar}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{bot.name}</p>
-          <p className="flex items-center gap-1.5 text-[11px] text-white/85">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-            Online
+          <p className="fb-title truncate text-sm font-semibold">{displayName}</p>
+          <p className="fb-subtitle flex items-center gap-1.5 text-[11px]">
+            <span className="fb-status h-1.5 w-1.5 rounded-full" />
+            {theme.subtitle || "Online"}
           </p>
         </div>
         <div className="relative flex items-center gap-1">
@@ -719,7 +857,7 @@ export function ChatPage({
             aria-label="Menu"
             aria-expanded={menuOpen}
             disabled={deleting}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-white transition hover:bg-white/15 disabled:opacity-50"
+            className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-white/15 disabled:opacity-50"
           >
             <svg
               width="18"
@@ -746,12 +884,12 @@ export function ChatPage({
                 onClick={() => setMenuOpen(false)}
                 className="fixed inset-0 z-20 cursor-default"
               />
-              <div className="absolute right-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-xl border border-zinc-200 bg-white py-1 text-zinc-700 shadow-lg">
+              <div className="fb-menu absolute right-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-xl border py-1 shadow-lg">
                 <button
                   type="button"
                   onClick={() => void deleteConversation()}
                   disabled={deleting}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                  className="fb-menu-danger flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium transition hover:bg-red-50 disabled:opacity-50"
                 >
                   <IconTrash />
                   {deleting ? "Deleting…" : "Delete conversation"}
@@ -765,7 +903,7 @@ export function ChatPage({
               type="button"
               onClick={close}
               aria-label="Close chat"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-white transition hover:bg-white/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-white/15"
             >
               <svg
                 width="18"
@@ -788,80 +926,72 @@ export function ChatPage({
 
       <div
         ref={listRef}
-        className="scroll-auto flex-1 overflow-y-auto bg-zinc-50 px-4 py-4 [overflow-anchor:none]"
+        className="fb-body scroll-auto flex-1 overflow-y-auto px-4 py-4 [overflow-anchor:none]"
       >
         <div ref={contentRef} className="space-y-2.5">
-        {messages.map((message) => {
-          const rawUserAudioUrl =
-            message.from === "user" && message.payload?.kind === "audio"
-              ? message.payload.url
-              : "";
-          const userAudioUrl = rawUserAudioUrl.startsWith("blob:")
-            ? rawUserAudioUrl
-            : safeMediaUrl(rawUserAudioUrl);
-          return (
-          <div
-            key={message.key}
-            className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-              message.from === "bot"
-                ? "rounded-bl-md border border-zinc-200 bg-white text-zinc-800"
-                : "ml-auto whitespace-pre-wrap rounded-br-md text-white"
-            }`}
-            style={
-              message.from === "user" ? { backgroundColor: accent } : undefined
-            }
-          >
-            <div className="whitespace-pre-wrap">
-              {message.from === "bot" ? (
-                <FlowMessage
-                  text={message.text}
-                  payload={message.payload}
-                  accent={accent}
-                  autoPlayAudio={message.key === autoplayAudioId}
-                  onAction={(button) => void runButton(button)}
-                />
-              ) : userAudioUrl ? (
-                <audio
-                  src={userAudioUrl}
-                  controls
-                  preload="metadata"
-                  className="w-full max-w-[240px]"
-                />
-              ) : (
-                message.text
-              )}
-            </div>
-          </div>
-          );
-        })}
+          {messages.map((message) => {
+            const rawUserAudioUrl =
+              message.from === "user" && message.payload?.kind === "audio"
+                ? message.payload.url
+                : "";
+            const userAudioUrl = rawUserAudioUrl.startsWith("blob:")
+              ? rawUserAudioUrl
+              : safeMediaUrl(rawUserAudioUrl);
+            return (
+              <div
+                key={message.key}
+                className={`${
+                  message.from === "bot"
+                    ? "fb-bubble-bot"
+                    : "fb-bubble-visitor ml-auto whitespace-pre-wrap"
+                } max-w-[85%] break-words px-3.5 py-2.5 text-sm leading-relaxed`}
+              >
+                <div className="fb-bubble-text whitespace-pre-wrap">
+                  {message.from === "bot" ? (
+                    <FlowMessage
+                      text={message.text}
+                      payload={message.payload}
+                      autoPlayAudio={message.key === autoplayAudioId}
+                      onAction={(button) => void runButton(button)}
+                    />
+                  ) : userAudioUrl ? (
+                    <audio
+                      src={userAudioUrl}
+                      controls
+                      preload="metadata"
+                      className="fb-audio w-full max-w-[240px]"
+                    />
+                  ) : (
+                    message.text
+                  )}
+                </div>
+              </div>
+            );
+          })}
 
-        {typing && (
-          <div className="flex w-16 items-center justify-center gap-1 rounded-2xl rounded-bl-md border border-zinc-200 bg-white px-3.5 py-3">
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:-0.2s]" />
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:-0.1s]" />
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400" />
-          </div>
-        )}
+          {typing && (
+            <div className="fb-typing flex w-16 items-center justify-center gap-1 border px-3.5 py-3">
+              <span className="fb-typing-dot h-1.5 w-1.5 animate-bounce rounded-full [animation-delay:-0.2s]" />
+              <span className="fb-typing-dot h-1.5 w-1.5 animate-bounce rounded-full [animation-delay:-0.1s]" />
+              <span className="fb-typing-dot h-1.5 w-1.5 animate-bounce rounded-full" />
+            </div>
+          )}
         </div>
       </div>
 
       {handedOff ? (
-        <p className="flex items-center gap-1.5 border-t border-amber-200 bg-amber-50 px-4 py-2 text-[11px] text-amber-800">
+        <p className="fb-notice flex items-center gap-1.5 border-t px-4 py-2 text-[11px]">
           <span className="font-semibold">A team member will reply here.</span>
-          <span className="text-amber-700">
-            Your messages are still delivered.
-          </span>
+          <span>Your messages are still delivered.</span>
         </p>
       ) : null}
 
-      {bot.sttEnabled && (recording || voiceError) ? (
+      {showRecord && (recording || voiceError) ? (
         <div
           role={voiceError && !recording ? "alert" : "status"}
-          className={`flex shrink-0 items-center justify-center gap-2 border-t px-4 py-1.5 text-[11px] ${
-            recording
-              ? "border-red-200 bg-red-50 text-red-700"
-              : "border-amber-200 bg-amber-50 text-amber-800"
-          }`}
+          className={`${
+            recording ? "fb-recording-bar" : "fb-notice"
+          } flex shrink-0 items-center justify-center gap-2 border-t px-4 py-1.5 text-[11px]`}
         >
           {recording ? (
             <>
@@ -869,7 +999,7 @@ export function ChatPage({
               <span className="font-semibold">
                 Recording {formatRecordTime(recordSeconds)} / 0:30
               </span>
-              <span className="text-red-500">Tap stop to send</span>
+              <span>Tap stop to send</span>
             </>
           ) : (
             voiceError
@@ -879,10 +1009,8 @@ export function ChatPage({
 
       <form
         onSubmit={send}
-        className={`flex shrink-0 items-center gap-2 bg-white p-2.5 ${
-          bot.sttEnabled && (recording || voiceError)
-            ? ""
-            : "border-t border-zinc-200"
+        className={`fb-composer flex shrink-0 items-center gap-2 border-t p-2.5 ${
+          showRecord && (recording || voiceError) ? "border-t-0" : ""
         }`}
       >
         <input
@@ -894,28 +1022,33 @@ export function ChatPage({
           }
           aria-label="Message"
           disabled={recording}
-          className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:outline-none focus:ring-0 disabled:bg-zinc-50"
+          className="fb-input min-w-0 flex-1 border px-3 py-2.5 text-sm outline-none disabled:opacity-70"
         />
-        {bot.sttEnabled ? (
+        {showRecord ? (
           <button
             type="button"
             onClick={() => {
+              if (preview) return;
               if (recording) {
                 stopRecording(false);
               } else {
                 void startRecording();
               }
             }}
-            disabled={sending && !recording}
+            disabled={preview || (sending && !recording)}
             aria-label={
               recording ? "Stop recording and send" : "Record voice message"
             }
-            title={recording ? "Stop and send" : "Record voice message"}
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-60 ${
-              recording
-                ? "border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
-                : "border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-50"
-            }`}
+            title={
+              preview
+                ? "Voice messages in the live widget"
+                : recording
+                  ? "Stop and send"
+                  : "Record voice message"
+            }
+            className={`fb-record ${
+              recording ? "fb-recording" : ""
+            } flex h-10 w-10 shrink-0 items-center justify-center border transition disabled:cursor-not-allowed disabled:opacity-60`}
           >
             {recording ? (
               <svg
@@ -949,8 +1082,7 @@ export function ChatPage({
           type="submit"
           aria-label="Send message"
           disabled={sending || recording || !draft.trim()}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
-          style={{ backgroundColor: accent }}
+          className="fb-send flex h-10 w-10 shrink-0 items-center justify-center transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
         >
           <svg
             width="18"

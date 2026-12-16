@@ -12,6 +12,10 @@ import {
 } from "@/lib/ai/models";
 import { db } from "@/lib/db";
 import { maskSecret } from "@/lib/secrets";
+import {
+  widgetThemeFromBot,
+  type WidgetTheme,
+} from "@/lib/widget-theme";
 
 /** Resolves a chatbot the signed-in user may manage (admin: any, agency: own). */
 export async function findOwnedBot(
@@ -34,6 +38,7 @@ export const CHATBOT_SELECT = {
   systemPrompt: true,
   avatarUrl: true,
   welcomeMessage: true,
+  color: true,
   language: true,
   dialect: true,
   aiProvider: true,
@@ -55,6 +60,14 @@ export const CHATBOT_SELECT = {
   messageHistoryLength: true,
   status: true,
   createdAt: true,
+  themeMode: true,
+  themeFont: true,
+  themeSubtitle: true,
+  launcherIconUrl: true,
+  launcherPosition: true,
+  themeCorners: true,
+  themeSize: true,
+  customCss: true,
   agency: { select: { email: true } },
   contacts: {
     where: { channel: { not: "test" }, handoffAt: { not: null } },
@@ -86,6 +99,9 @@ export type ChatbotRow = {
   createdAt: string;
   avatarUrl: string | null;
   welcomeMessage: string;
+  /** Brand color and full widget appearance for the Style tab. */
+  color: string;
+  theme: WidgetTheme;
   language: string;
   dialect: string | null;
   /** Provider/model come from the dashboard catalog; null only on legacy rows. */
@@ -134,6 +150,8 @@ export function toChatbotRow(bot: ChatbotRecord): ChatbotRow {
     createdAt: bot.createdAt.toISOString(),
     avatarUrl: bot.avatarUrl ? `/api/widget/${bot.publicId}/logo` : null,
     welcomeMessage: bot.welcomeMessage,
+    color: bot.color,
+    theme: widgetThemeFromBot(bot, bot.publicId),
     language: bot.language,
     dialect: bot.dialect,
     aiProvider: bot.aiProvider,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
+import { widgetThemeFromBot } from "@/lib/widget-theme";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,13 @@ export async function GET(_request: Request, { params }: Params) {
       welcomeMessage: true,
       color: true,
       language: true,
+      themeMode: true,
+      themeFont: true,
+      themeSubtitle: true,
+      launcherIconUrl: true,
+      launcherPosition: true,
+      themeCorners: true,
+      themeSize: true,
       elevenlabsSttEnabled: true,
       elevenlabsApiKey: true,
     },
@@ -41,13 +49,39 @@ export async function GET(_request: Request, { params }: Params) {
     );
   }
 
-  const { elevenlabsApiKey, elevenlabsSttEnabled, ...publicBot } = bot;
+  const {
+    elevenlabsApiKey,
+    elevenlabsSttEnabled,
+    themeMode,
+    themeFont,
+    themeSubtitle,
+    launcherIconUrl,
+    launcherPosition,
+    themeCorners,
+    themeSize,
+    ...publicBot
+  } = bot;
+  const theme = widgetThemeFromBot(
+    {
+      color: bot.color,
+      themeMode,
+      themeFont,
+      themeSubtitle,
+      launcherIconUrl,
+      launcherPosition,
+      themeCorners,
+      themeSize,
+    },
+    publicId,
+  );
+
   return NextResponse.json(
     {
       bot: {
         ...publicBot,
         sttEnabled: Boolean(elevenlabsSttEnabled && elevenlabsApiKey),
         avatarUrl: bot.avatarUrl ? `/api/widget/${publicId}/logo` : null,
+        theme: { ...theme, customCss: "" },
       },
     },
     { headers: CORS_HEADERS },

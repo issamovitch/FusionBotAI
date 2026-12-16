@@ -86,3 +86,15 @@ body {
 .fb-fade-up {
   animation: fb-fade-up 0.35s ease-out both;
 }
+
+/*
+ * Widget part classes. The widget iframe injects its own theme block (see
+ * src/lib/widget-theme.ts); this fallback is for the same classes rendered in
+ * the dashboard (contact page, flow test chat).
+ */
+@layer components {
+  .fb-quick-reply {
+    border-color: var(--fb-accent, #6366f1);
+    color: var(--fb-accent, #6366f1);
+  }
+}

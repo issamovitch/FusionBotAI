@@ -133,6 +133,16 @@ model Bot {
   elevenlabsVoiceId    String?
   elevenlabsTtsEnabled Boolean @default(false)
   elevenlabsSttEnabled Boolean @default(false)
+
+  // Widget appearance (Style tab). `color` above is the brand color.
+  themeMode        String  @default("light")
+  themeFont        String  @default("system")
+  themeSubtitle    String  @default("Online")
+  launcherIconUrl  String?
+  launcherPosition String  @default("right")
+  themeCorners     String  @default("rounded")
+  themeSize        String  @default("normal")
+  customCss        String?
   lastAiError          String?
   lastAiErrorAt        DateTime?
   instructions         String?

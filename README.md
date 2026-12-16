@@ -218,17 +218,20 @@ fill the form.
 | `/dev/jvzoo` | Dev-only IPN simulator (404 in production) |
 | `/dashboard/chatbots` | Chatbots: admin sees all, agency sees its own. Create/edit in a modal |
 | `/dashboard/chatbots/[id]` | Chatbot settings: name, welcome message, logo, language/dialect, model, API key, system instructions, fallback, advanced |
+| `/dashboard/chatbots/[id]/style` | Style tab: widget theme form, live preview, custom CSS |
 | `/dashboard/chatbots/[id]/contacts` | Visitors (contacts) of one chatbot: show, delete, refresh |
 | `/dashboard/chatbots/[id]/contacts/[contactId]` | Contact profile (name, email, phone, language, gender, notes, browser metadata) + its messages |
-| `/chatbot/[publicId]` | Public chat page (standalone, also loaded in the widget iframe) |
-| `/widget.js` | Embeddable launcher: circular button + lazy iframe, state in localStorage |
-| `/api/widget/[publicId]` | Public widget config (no auth, CORS `*`) |
+| `/chatbot/[publicId]` | Public chat page (standalone, also loaded in the widget iframe); `?preview=1` renders the Style tab's sample thread |
+| `/widget.js` | Embeddable launcher + lazy iframe, styled from the bot theme, state in localStorage |
+| `/api/widget/[publicId]` | Public widget config incl. theme (no auth, CORS `*`) |
 | `/api/widget/[publicId]/logo` | Public chatbot logo (data URL served as an image) |
+| `/api/widget/[publicId]/launcher-icon` | Public custom launcher icon (data URL served as an image) |
 | `/api/widget/[publicId]/visit` | Visitor tracking: upserts a `Contact` (`botId` + `channel` + `visitorId`) |
 | `POST /api/chat` | Public chat: `{ botId, visitorId, message, channel }` → Gemini reply (server-side key) |
 | `/dashboard/bots` | Agency's bots: create from URL, retrain |
 | `GET/POST /api/chatbots` | List chatbots / create one |
 | `PATCH/DELETE /api/chatbots/[id]` | Edit a chatbot (short form or full settings) / delete it |
+| `PATCH /api/chatbots/[id]/style` | Save the Style tab: name, avatar, launcher icon, widget theme, custom CSS |
 | `GET /api/chatbots/[id]/contacts` | List a chatbot's visitor contacts |
 | `PATCH/DELETE /api/chatbots/[id]/contacts/[contactId]` | Edit name/email or delete a contact |
 | `GET/POST /api/bots` | List the agency's bots / create one + start the crawl |
@@ -663,6 +666,79 @@ from a bot's **Flows** and **Variables** tabs.
 
 ---
 
+## Widget Style tab
+
+Each chatbot's **Style** tab has a simple theme form on the left and a live
+preview of the real widget on the right. Everything is saved per bot.
+
+### Theme form
+
+- **Brand color** — header, visitor bubbles, buttons, send button and launcher.
+  A color picker, hex input and quick swatches; stored in the existing
+  `Bot.color` column.
+- **Mode** — light or dark (body, bubbles, cards, inputs, panel background).
+- **Font** — System, Inter, Roboto, Poppins or Open Sans (Google fonts load
+  inside the widget iframe).
+- **Bot name, avatar and header subtitle** (e.g. `Online`,
+  `Replies in a few minutes`). Avatar uploads use the same data-URL storage as
+  Configurations.
+- **Launcher icon and position** — default icon, bot avatar (when no custom icon
+  is set), or an uploaded image; bottom right or bottom left.
+- **Corner style** — rounded or square.
+- **Widget size** — compact (340×520), normal (400×620) or large (460×720).
+- **Reset to defaults** restores the default theme; **Save** persists it.
+
+The theme is applied inside the widget iframe as one `<style>` block generated
+by `src/lib/widget-theme.ts`: CSS variables first, then the `fb-` part classes,
+then the bot's custom CSS last. `public/widget.js` applies the launcher position,
+launcher icon, panel size, corners and dark panel background from the public
+config (`/api/widget/[publicId]`); custom CSS is never injected into the host
+page.
+
+### Live preview
+
+The preview is the real `/chatbot/[publicId]?preview=1` page in an iframe, with
+sample messages: bot text, visitor text, buttons, a card and a playable audio
+message. The dashboard posts the unsaved form values to the iframe with
+`postMessage` (`fusionbot:preview-theme`; the iframe announces
+`fusionbot:preview-ready`), so every change applies instantly without saving.
+Preview mode skips history, realtime and network calls; sending a message or
+clicking a button is simulated locally. A Desktop / Mobile switch changes the
+preview frame size.
+
+### Custom CSS (Advanced)
+
+- Collapsed **Advanced** section with one CSS editor, saved per bot and injected
+  inside the widget iframe after the theme styles, so it can override anything.
+- Maximum **20 KB** (UTF-8 bytes). Non-CSS is stripped server-side and before
+  rendering: `</style>`, `<script>`, HTML tags, `@import` / `@charset` rules and
+  script-ish CSS values (`javascript:`, `expression()`, `behavior:`).
+- The class list is shown next to the editor. These class names are stable and
+  must never be renamed:
+
+| Class | Part |
+|---|---|
+| `fb-container` | The whole widget |
+| `fb-header` | Top header bar |
+| `fb-avatar` | Bot avatar in the header |
+| `fb-body` | Scrollable message area |
+| `fb-bubble-bot` | Bot message bubble |
+| `fb-bubble-visitor` | Visitor message bubble |
+| `fb-button` | Message button |
+| `fb-quick-reply` | Quick reply chip |
+| `fb-card` | Card message |
+| `fb-carousel` | Carousel of cards |
+| `fb-audio` | Audio player |
+| `fb-input` | Message input |
+| `fb-send` | Send button |
+| `fb-record` | Voice record button |
+| `fb-launcher` | Floating launcher button (embed shell) |
+
+Additional stable helpers used by the renderer: `fb-title`, `fb-subtitle`,
+`fb-bubble-text`, `fb-card-title`, `fb-card-text`, `fb-caption`, `fb-list`.
+
+---
+
 ## Scripts
 
 | Command | Description |
@@ -711,6 +787,7 @@ src/
     db.ts              # Prisma singleton (server-only)
     email.ts           # SMTP + dev console fallback
     flows/             # engine, validation, content/logic/action configs, uploads, Stripe node glue
+    widget-theme.ts    # widget theme types/defaults, fb- class list, CSS sanitizer and theme CSS generator
     elevenlabs.ts      # per-bot ElevenLabs voices, TTS synthesis and STT (Scribe) calls
     stripe.ts          # per-bot Stripe key, EUR prices, Checkout Sessions, webhook endpoints + signature verification
     jvzoo.ts           # cverify, event key, product → plan mapping
@@ -752,6 +829,11 @@ no `FlowDraft` row when its draft equals live. There are deliberately **no flow
 run/log tables**; the test-chat trace is returned in memory only.
 `Message.content` remains the plain text used by history and AI context, while
 `Message.payload` renders rich flow messages.
+
+Migration `20261216130000_widget_theme` adds the Style tab columns to `Bot`:
+`themeMode`, `themeFont`, `themeSubtitle`, `launcherIconUrl`,
+`launcherPosition`, `themeCorners`, `themeSize` and `customCss` (the brand color
+reuses `Bot.color`).
 
 ---
 

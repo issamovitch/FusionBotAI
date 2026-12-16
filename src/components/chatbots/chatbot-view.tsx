@@ -8,6 +8,7 @@ import { ContactsTable } from "@/components/chatbots/contacts-table";
 import { ConnectionsPanel } from "@/components/chatbots/connections-panel";
 import { FilesManager } from "@/components/chatbots/files-manager";
 import { ShareDialog } from "@/components/chatbots/share-dialog";
+import { StylePanel } from "@/components/chatbots/style-panel";
 import { FlowsPanel } from "@/components/flows/flows-panel";
 import { VariablesPanel } from "@/components/flows/variables-panel";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
@@ -334,6 +335,8 @@ export function ChatbotView({
       <FilesManager botId={bot.id} initialFiles={files} />
     ) : activeTab === "Connections" ? (
       <ConnectionsPanel botId={bot.id} />
+    ) : activeTab === "Style" ? (
+      <StylePanel chatbot={bot} onSaved={setBot} />
     ) : (
       <EmptyPanel title={activeTab} />
     );

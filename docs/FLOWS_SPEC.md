@@ -236,7 +236,42 @@ When the AI uses API results, it only sees mapped fields, never the raw response
 - If an agency's own key fails, the bot never switches to the platform key.
 - Test chat never counts toward the free limit.
 
-## 7. Not included
+## 7. Widget style (Style tab)
+
+Each bot has a Style tab with a simple theme form on the left and a live preview of the real widget
+on the right. The form replaces the old per-property style controls; everything is saved per bot.
+
+Theme fields:
+
+- **Brand color:** header, visitor bubbles, buttons, send button and launcher.
+- **Mode:** light or dark.
+- **Font:** System, Inter, Roboto, Poppins or Open Sans.
+- **Bot name, avatar and header subtitle** (e.g. "Online", "Replies in a few minutes").
+- **Launcher icon** (default, bot avatar or uploaded image) and **position** (bottom right or
+  bottom left).
+- **Corner style:** rounded or square.
+- **Widget size:** compact, normal or large.
+- **Reset to defaults** and **Save**.
+
+Live preview: the real `/chatbot/[publicId]?preview=1` page in an iframe, showing sample messages
+(bot text, visitor text, buttons, a card, an audio message) and updating instantly as the form
+changes. Preview mode makes no history, realtime or AI calls and simulates replies locally. A
+Desktop / Mobile switch changes the preview size.
+
+Custom CSS:
+
+- Collapsed **Advanced** section with one CSS editor box, saved per bot.
+- Injected inside the widget iframe after the theme styles so it can override everything.
+- Limit: 20 KB. Non-CSS is stripped (`</style>`, script tags/HTML, external `@import`).
+- The documented class list is shown next to the box. These class names are stable and never
+  renamed: `fb-container`, `fb-header`, `fb-avatar`, `fb-body`, `fb-bubble-bot`,
+  `fb-bubble-visitor`, `fb-button`, `fb-quick-reply`, `fb-card`, `fb-carousel`, `fb-audio`,
+  `fb-input`, `fb-send`, `fb-record`, `fb-launcher` (plus helpers `fb-title`, `fb-subtitle`,
+  `fb-bubble-text`, `fb-card-title`, `fb-card-text`, `fb-caption`, `fb-list`).
+- Launcher position, panel size, corners, dark panel background and launcher icon are applied by
+  `public/widget.js` from the public widget config; custom CSS stays inside the iframe.
+
+## 8. Not included
 
 Ask node, AI Agent node, keyword triggers, Google Sheets (later), image generation, voice, Wait, Code
 step, Random, MCP, templates, analytics, other channels.
