@@ -263,7 +263,7 @@ export function ChatPage({
           : Math.max(0, message.delayBeforeMs ?? 0);
       if (delay > 0) {
         // Only explicit Typing delay nodes show the typing indicator; the
-        // default 0.2s stagger just spaces consecutive messages out.
+        // default 0.4s stagger just spaces consecutive messages out.
         const showTyping = delay > DEFAULT_FLOW_MESSAGE_DELAY_MS;
         if (showTyping) setTyping(true);
         await sleep(delay);
