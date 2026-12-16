@@ -764,6 +764,71 @@ Additional stable helpers used by the renderer: `fb-title`, `fb-subtitle`,
 
 ---
 
+## Tools tab
+
+Each chatbot's **Tools** tab has four sections: Magic Link, QR Code, Chatbot
+Menu and Logs. Products are never stored here — Stripe is the source of
+products.
+
+### Magic Link
+
+- Enter a website URL (`http://` or `https://`) and click **Generate link**.
+- The link opens `/demo/[token]`: the target website fills the page in an
+  iframe and this chatbot's widget is injected on top using `/widget.js`.
+- Links are signed with HMAC-SHA256 over the link id, bot id and target URL
+  (using `SESSION_SECRET`) and stored in `MagicLink`. The page looks up the
+  exact token and verifies the signature, so a link can't be edited to show
+  another bot, and deleting it revokes it immediately.
+- Before rendering, the page probes the target with `fetchPublic`
+  (`src/lib/embed-check.ts`). If `X-Frame-Options` or CSP `frame-ancestors`
+  blocks framing, a friendly placeholder shows the site name, the note
+  **"This site can't be previewed live"**, an explanation, an **Open in a new
+  tab** button, and the widget stays available. Probe/network failures fall
+  through to trying the iframe directly.
+- The generated links list shows each URL with copy, open and delete actions.
+
+### QR Code
+
+- Target choice: the **Widget page** (`/widget/[publicId]`, a public page with
+  just the chat launcher) or the **Full-screen chatbot**
+  (`/chatbot/[publicId]`).
+- Options: size (128, 256, 384 or 512 px), foreground and background hex
+  colors, and a live preview.
+- Download as **PNG** (rendered on a canvas) or **SVG**. The encoder lives in
+  `src/lib/qr.ts` with no external dependency (byte mode, versions 1–10,
+  error correction M, fixed mask 0).
+
+### Chatbot Menu (widget header menu)
+
+- Built-in on/off switches: **Restart conversation**, **Clear messages** and
+  **Talk to a human** (uses the existing handoff state).
+  - Restart deletes the conversation's older messages, starts again from the
+    welcome message and clears handoff.
+  - Clear deletes the older messages but keeps the conversation and handoff
+    state.
+  - Talk to a human pauses the bot and marks the conversation for handoff.
+- Custom items: a label plus an action that either opens a URL or runs a flow.
+  Drag the handle (or use the up/down arrows) to reorder, up to 8 items.
+- The menu icon is hidden in the widget when no item is enabled. Menu clicks
+  appear in the conversation as the visitor's message, like button clicks.
+  Built-in actions post to `/api/chat/menu`; custom items reuse
+  `/api/chat/click`.
+- Saved per bot in `Bot.menuConfig`.
+
+### Logs
+
+- One agency-readable list of errors and warnings for the bot: failed API
+  Request nodes, invalid/out-of-credit AI, ElevenLabs and Stripe keys, free AI
+  limit reached, failed emails, failed webhooks and failed transcriptions.
+- Each row shows the date, level, type, a plain-language message, the flow and
+  node when relevant, and a link to the conversation when one exists. Secrets
+  are redacted and messages truncated before saving (`src/lib/bot-logs.ts`).
+- Filter by type and date range, refresh, or clear all logs. Entries are kept
+  for 30 days and pruned automatically when the list loads (up to 200 newest
+  entries are returned). Test chat is not logged.
+
+---
+
 ## Scripts
 
 | Command | Description |

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { ChatPage } from "@/components/widget/chat-page";
 import { db } from "@/lib/db";
+import { normalizeMenuConfig } from "@/lib/menu-config";
 import { widgetThemeFromBot } from "@/lib/widget-theme";
 
 export const metadata: Metadata = { title: "Chat" };
@@ -35,6 +36,7 @@ export default async function ChatbotChatPage(
       themeCorners: true,
       themeSize: true,
       customCss: true,
+      menuConfig: true,
       elevenlabsSttEnabled: true,
       elevenlabsApiKey: true,
     },
@@ -42,7 +44,8 @@ export default async function ChatbotChatPage(
 
   if (!bot) notFound();
 
-  const { elevenlabsApiKey, elevenlabsSttEnabled, ...publicBot } = bot;
+  const { elevenlabsApiKey, elevenlabsSttEnabled, menuConfig, ...publicBot } =
+    bot;
 
   const vidValue = Array.isArray(searchParams.vid)
     ? searchParams.vid[0]
@@ -56,6 +59,7 @@ export default async function ChatbotChatPage(
         ...publicBot,
         sttEnabled: Boolean(elevenlabsSttEnabled && elevenlabsApiKey),
         avatarUrl: bot.avatarUrl ? `/api/widget/${publicId}/logo` : null,
+        menu: normalizeMenuConfig(menuConfig),
       }}
       theme={widgetThemeFromBot(bot, publicId)}
       preview={previewValue === "1"}

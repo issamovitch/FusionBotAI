@@ -3,6 +3,7 @@ import "server-only";
 import { resolveBotAi } from "@/lib/ai/bot";
 import { FREE_REPLY_MAX_OUTPUT_TOKENS } from "@/lib/ai/free-usage";
 import { currentFreeUsage, recordBotFreeReply } from "@/lib/ai/usage";
+import { logBotEvent } from "@/lib/bot-logs";
 import { db } from "@/lib/db";
 import { readStripeCheckoutConfig } from "@/lib/flows/action-config";
 import {
@@ -359,6 +360,14 @@ export async function handleCheckoutCancelled(
       "[stripe/cancel] Could not verify checkout session:",
       error instanceof Error ? error.message : "unknown error",
     );
+    await logBotEvent({
+      botId: record.botId,
+      type: "stripe_key",
+      message: `Stripe could not verify a cancelled checkout: ${
+        error instanceof Error ? error.message : "unknown error"
+      }`,
+      contactId: record.contactId,
+    });
     return "invalid";
   }
 

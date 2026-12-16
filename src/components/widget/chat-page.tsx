@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AudioPlayer } from "@/components/flows/audio-player";
 import { FlowMessage } from "@/components/flows/flow-message";
-import { IconTrash } from "@/components/ui/icons";
 import { DEFAULT_FLOW_MESSAGE_DELAY_MS } from "@/lib/flows/delays";
 import { safeMediaUrl } from "@/lib/flows/media";
 import {
@@ -15,6 +14,14 @@ import {
   type MessagePayload,
   type PayloadButton,
 } from "@/lib/flows/message-payload";
+import {
+  enabledBuiltIns,
+  MENU_LABELS,
+  menuHasEntries,
+  normalizeMenuConfig,
+  type BotMenuConfig,
+  type BuiltInMenuAction,
+} from "@/lib/menu-config";
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { useStickToBottom } from "@/lib/use-stick-to-bottom";
@@ -32,6 +39,8 @@ export type PublicChatbot = {
   color: string;
   language: string;
   sttEnabled?: boolean;
+  /** Widget header menu configured in Tools → Chatbot Menu. */
+  menu?: BotMenuConfig;
 };
 
 const MAX_RECORDING_SECONDS = 30;
@@ -193,7 +202,7 @@ export function ChatPage({
   const [contactId, setContactId] = useState<string | null>(null);
   const [handedOff, setHandedOff] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [menuAction, setMenuAction] = useState<BuiltInMenuAction | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -217,6 +226,9 @@ export function ChatPage({
   const displayAvatar =
     previewAvatar !== undefined ? previewAvatar : bot.avatarUrl;
   const showRecord = preview || Boolean(bot.sttEnabled);
+  const menu = useMemo(() => normalizeMenuConfig(bot.menu), [bot.menu]);
+  const menuVisible = menuHasEntries(menu);
+  const builtInItems = useMemo(() => enabledBuiltIns(menu), [menu]);
 
   useStickToBottom(listRef, contentRef);
 
@@ -665,46 +677,83 @@ export function ChatPage({
     }
   }
 
-  /** Resets the thread on this device and in the database to the welcome message. */
-  async function deleteConversation() {
+  /** Runs a built-in widget menu action (Restart, Clear or Talk to a human). */
+  async function runBuiltInMenu(action: BuiltInMenuAction) {
+    setMenuOpen(false);
+    const label = MENU_LABELS[action];
+
     if (preview) {
-      setMenuOpen(false);
-      setMessages(previewMessages());
-      setDraft("");
-      setTyping(false);
+      if (action === "handoff") {
+        setHandedOff(true);
+        addMessage(label, "user");
+      } else {
+        setMessages([
+          { key: "welcome", text: bot.welcomeMessage, from: "bot" },
+          { key: newId(), text: label, from: "user" },
+        ]);
+        setDraft("");
+        setTyping(false);
+        if (action === "restart") setHandedOff(false);
+      }
       return;
     }
-    if (!visitor || deleting) return;
-    setMenuOpen(false);
-    setDeleting(true);
+
+    if (!visitor || sending || menuAction) return;
+    setMenuAction(action);
+    beginTurn();
     try {
-      const response = await fetch("/api/chat", {
-        method: "DELETE",
+      const response = await fetch("/api/chat/menu", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           botId: publicId,
           visitorId: visitor,
           channel: "web",
+          action,
         }),
       });
-      if (!response.ok) {
-        const data = (await response.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(data.error || "Could not delete the conversation.");
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        contactId?: string;
+        handoff?: boolean;
+        messages?: RealtimeMessage[];
+      };
+
+      if (data.contactId) setContactId(data.contactId);
+
+      if (action === "handoff") {
+        if (data.handoff === true) setHandedOff(true);
+        await revealTurn(data.messages ?? []);
+      } else {
+        setHandedOff(Boolean(data.handoff));
+        setMessages([
+          { key: "welcome", text: bot.welcomeMessage, from: "bot" },
+          ...(data.messages ?? []).map((message) => ({
+            key: message.id,
+            id: message.id,
+            text: message.content,
+            from:
+              message.role === "user"
+                ? ("user" as const)
+                : ("bot" as const),
+            payload: message.payload ?? null,
+          })),
+        ]);
+        setDraft("");
+        setTyping(false);
       }
-      setMessages([
-        { key: "welcome", text: bot.welcomeMessage, from: "bot" },
-      ]);
-      setDraft("");
-      setTyping(false);
+
+      if (!response.ok) {
+        addMessage(
+          data.error || "That menu action could not be completed.",
+          "bot",
+        );
+      }
     } catch {
-      addMessage(
-        "I couldn't delete the conversation. Please try again.",
-        "bot",
-      );
+      addMessage("I can't reach the server right now. Please try again.", "bot");
     } finally {
-      setDeleting(false);
+      endTurn();
+      setMenuAction(null);
     }
   }
 
@@ -871,50 +920,81 @@ export function ChatPage({
           </p>
         </div>
         <div className="relative flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-label="Menu"
-            aria-expanded={menuOpen}
-            disabled={deleting}
-            className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-white/15 disabled:opacity-50"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M4 7h16M4 12h16M4 17h16"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-
-          {menuOpen ? (
+          {menuVisible ? (
             <>
               <button
                 type="button"
-                aria-label="Close menu"
-                tabIndex={-1}
-                onClick={() => setMenuOpen(false)}
-                className="fixed inset-0 z-20 cursor-default"
-              />
-              <div className="fb-menu absolute right-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-xl border py-1 shadow-lg">
-                <button
-                  type="button"
-                  onClick={() => void deleteConversation()}
-                  disabled={deleting}
-                  className="fb-menu-danger flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium transition hover:bg-red-50 disabled:opacity-50"
+                onClick={() => setMenuOpen((open) => !open)}
+                aria-label="Menu"
+                aria-expanded={menuOpen}
+                disabled={sending || menuAction !== null}
+                className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-white/15 disabled:opacity-50"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
                 >
-                  <IconTrash />
-                  {deleting ? "Deleting…" : "Delete conversation"}
-                </button>
-              </div>
+                  <path
+                    d="M4 7h16M4 12h16M4 17h16"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+
+              {menuOpen ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Close menu"
+                    tabIndex={-1}
+                    onClick={() => setMenuOpen(false)}
+                    className="fixed inset-0 z-20 cursor-default"
+                  />
+                  <div className="fb-menu absolute right-0 top-full z-30 mt-1 w-52 overflow-hidden rounded-xl border py-1 shadow-lg">
+                    {builtInItems.map((action) => (
+                      <button
+                        key={action}
+                        type="button"
+                        onClick={() => void runBuiltInMenu(action)}
+                        disabled={sending || menuAction !== null}
+                        className="fb-menu-item flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium transition hover:bg-black/5 disabled:opacity-50"
+                      >
+                        {menuAction === action
+                          ? `${MENU_LABELS[action]}…`
+                          : MENU_LABELS[action]}
+                      </button>
+                    ))}
+                    {menu.items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void runButton({
+                            label: item.label,
+                            action:
+                              item.action === "url"
+                                ? { type: "url", url: item.url ?? "" }
+                                : {
+                                    type: "flow",
+                                    flowId: item.flowId ?? "",
+                                  },
+                          });
+                        }}
+                        disabled={sending || menuAction !== null}
+                        className="fb-menu-item flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium transition hover:bg-black/5 disabled:opacity-50"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : null}
             </>
           ) : null}
 

@@ -2,7 +2,9 @@ import "server-only";
 
 import type { AiService } from "@/lib/ai/service";
 import type { AiHistoryMessage } from "@/lib/ai/types";
+import { logBotEvent } from "@/lib/bot-logs";
 import { db } from "@/lib/db";
+import type { BotLogLevel, BotLogType } from "@/lib/log-types";
 import { sendFlowEmail } from "@/lib/email";
 import {
   readHandoffConfig,
@@ -35,6 +37,7 @@ import {
   safeEmbedUrl,
 } from "@/lib/flows/media";
 import { readButtonsConfig, readQuickRepliesConfig } from "@/lib/flows/node-config";
+import { FLOW_NODE_META } from "@/lib/flows/nodes";
 import {
   buttonsPayload,
   cardPayload,
@@ -359,6 +362,26 @@ export async function runFlowById({
         : entry,
     );
     pendingDelayMs = 0;
+  }
+
+  async function logStepFailure(
+    step: FlowStepSnapshot,
+    type: BotLogType,
+    message: unknown,
+    level: BotLogLevel = "error",
+  ): Promise<void> {
+    if (runtime.isTest) return;
+    await logBotEvent({
+      botId: runtime.botId,
+      type,
+      level,
+      message,
+      flowId,
+      flowName,
+      nodeKey: step.key,
+      nodeLabel: FLOW_NODE_META[step.type]?.label ?? step.type,
+      contactId: runtime.contact.id,
+    });
   }
 
   while (currentKey) {
@@ -713,6 +736,14 @@ export async function runFlowById({
         failure = "An AI node has no prompt.";
       } else if (!ai || !allowAi) {
         failure = "AI steps are not available right now.";
+        await logStepFailure(
+          step,
+          !allowAi ? "free_limit" : "ai_key",
+          !allowAi
+            ? "The monthly free AI reply limit was reached, so the AI node could not run."
+            : "AI is not connected for this chatbot.",
+          "warning",
+        );
       } else {
         const fieldSchema = (field: (typeof fields)[number]) => {
           if (field.type === "number") return { type: "number" };
@@ -841,6 +872,13 @@ export async function runFlowById({
             "[flows] AI node failed:",
             error instanceof Error ? error.message : "unknown error",
           );
+          await logStepFailure(
+            step,
+            "ai_key",
+            `AI node failed: ${
+              error instanceof Error ? error.message : "unknown error"
+            }`,
+          );
           failure = "An AI node could not finish.";
         }
       }
@@ -870,6 +908,11 @@ export async function runFlowById({
           "[flows] API request failed:",
           error instanceof Error ? error.message : "unknown error",
         );
+        await logStepFailure(
+          step,
+          "api_request",
+          error instanceof Error ? error.message : "An API request failed.",
+        );
         const errorTarget = step.branches?.error ?? null;
         if (errorTarget) {
           currentKey = errorTarget;
@@ -877,6 +920,16 @@ export async function runFlowById({
         }
         trace.error = "An API request failed.";
         break;
+      }
+
+      if (!result.ok) {
+        await logStepFailure(
+          step,
+          "api_request",
+          `API request failed with HTTP ${result.status}${
+            result.statusText ? ` ${result.statusText}` : ""
+          }.`,
+        );
       }
 
       if (config.responseVariable) {
@@ -960,11 +1013,26 @@ export async function runFlowById({
 
       if (to && subject && body && !runtime.isTest) {
         try {
-          await sendFlowEmail({ to, subject, text: body });
+          const sent = await sendFlowEmail({ to, subject, text: body });
+          if (!sent.delivered) {
+            await logStepFailure(
+              step,
+              "email",
+              "The flow email was not sent because SMTP is not configured.",
+              "warning",
+            );
+          }
         } catch (error) {
           console.error(
             "[flows] Send email failed:",
             error instanceof Error ? error.message : "unknown error",
+          );
+          await logStepFailure(
+            step,
+            "email",
+            `Could not send the flow email: ${
+              error instanceof Error ? error.message : "unknown error"
+            }`,
           );
         }
       }
@@ -997,7 +1065,7 @@ export async function runFlowById({
             .filter(Boolean)
             .join(" ") || "A visitor";
         try {
-          await sendFlowEmail({
+          const sent = await sendFlowEmail({
             to: runtime.ownerEmail,
             subject: `Conversation handed off — ${runtime.botName}`,
             text: [
@@ -1009,10 +1077,25 @@ export async function runFlowById({
               .filter(Boolean)
               .join("\n"),
           });
+          if (!sent.delivered) {
+            await logStepFailure(
+              step,
+              "email",
+              "The handoff notification email was not sent because SMTP is not configured.",
+              "warning",
+            );
+          }
         } catch (error) {
           console.error(
             "[flows] Handoff notification failed:",
             error instanceof Error ? error.message : "unknown error",
+          );
+          await logStepFailure(
+            step,
+            "email",
+            `Could not send the handoff notification email: ${
+              error instanceof Error ? error.message : "unknown error"
+            }`,
           );
         }
       }
@@ -1033,6 +1116,12 @@ export async function runFlowById({
 
       const key = await botStripeKey(runtime.botId);
       if (!key) {
+        await logStepFailure(
+          step,
+          "stripe_key",
+          "Stripe is not connected for this chatbot.",
+          "warning",
+        );
         trace.error = "Connect Stripe in the Connections tab first.";
         break;
       }
@@ -1053,6 +1142,13 @@ export async function runFlowById({
         console.error(
           "[flows] Stripe checkout failed:",
           error instanceof Error ? error.message : "unknown error",
+        );
+        await logStepFailure(
+          step,
+          "stripe_key",
+          `Stripe could not create the checkout: ${
+            error instanceof Error ? error.message : "unknown error"
+          }`,
         );
         trace.error = "Stripe could not create the checkout.";
         break;

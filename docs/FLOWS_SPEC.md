@@ -292,7 +292,34 @@ Custom CSS:
   `.fb-launcher` rules, which are sanitized, scoped under `#fb-widget` and applied to the host-page
   launcher so they never affect the client's website.
 
-## 8. Not included
+## 8. Tools tab
+
+Each chatbot's Tools tab has four sections. Products are not stored in FusionBot; Stripe remains the
+source of products.
+
+- **Magic Link:** enter an `http`/`https` website URL and generate a signed link. `/demo/[token]`
+  shows the target site full-screen in an iframe with the bot's widget injected on top. The token is
+  signed over the link id, bot id and URL (HMAC-SHA256 with `SESSION_SECRET`) and checked against the
+  stored `MagicLink` row, so it can't be edited to show another bot and deleting it revokes it. When
+  `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the page shows a friendly placeholder
+  with the site name, "This site can't be previewed live", an open-in-new-tab button, and the widget
+  still available. The list supports copy, open and delete.
+- **QR Code:** choose the target (widget page `/widget/[publicId]` or full-screen chatbot
+  `/chatbot/[publicId]`), size (128/256/384/512 px), foreground and background colors, and preview.
+  Download PNG or SVG. Encoding is local in `src/lib/qr.ts` (no dependency).
+- **Chatbot Menu:** widget header menu stored in `Bot.menuConfig`. Built-in switches: Restart
+  conversation (clears older messages + handoff), Clear messages (clears older messages, keeps
+  handoff), Talk to a human (sets handoff). Custom items have a label and an action (open URL or run
+  flow), drag to reorder, max 8. The menu icon is hidden when nothing is enabled. Menu clicks appear
+  as visitor messages like button clicks; built-ins use `/api/chat/menu`, custom items reuse
+  `/api/chat/click`.
+- **Logs:** one plain-language list of errors/warnings per bot: failed API Request nodes, invalid or
+  out-of-credit AI/ElevenLabs/Stripe keys, free AI limit reached, failed emails, failed webhooks and
+  failed transcriptions. Rows show date, type, message, flow/node when relevant and a conversation
+  link when relevant; secrets are never shown. Filter by type and date, refresh, or clear all. Entries
+  are kept for 30 days; test chat is not logged.
+
+## 9. Not included
 
 Ask node, AI Agent node, keyword triggers, Google Sheets (later), image generation, voice, Wait, Code
 step, Random, MCP, templates, analytics, other channels.

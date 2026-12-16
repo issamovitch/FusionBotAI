@@ -150,6 +150,8 @@ model Bot {
   temperature          Float   @default(0.4)
   maxOutputTokens      Int     @default(300)
   messageHistoryLength Int     @default(20)
+  /// Widget header menu: built-in switches + ordered custom items.
+  menuConfig           Json    @default("{}")
 
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -165,9 +167,47 @@ model Bot {
   botVariables  BotVariable[]
   stripeCheckoutSessions StripeCheckoutSession[]
   stripeWebhookEvents    StripeWebhookEvent[]
+  magicLinks             MagicLink[]
+  logs                   BotLog[]
 
   @@index([agencyId])
   @@index([status])
+}
+
+/// Signed demo links: target website opened with this bot's widget on top.
+model MagicLink {
+  id           String    @id @default(cuid())
+  botId        String
+  targetUrl    String
+  token        String    @unique
+  createdAt    DateTime  @default(now())
+  lastOpenedAt DateTime?
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId])
+  @@index([createdAt])
+}
+
+/// Agency-readable errors/warnings for one chatbot (kept for 30 days).
+model BotLog {
+  id        String   @id @default(cuid())
+  botId     String
+  level     String   @default("error")
+  type      String
+  message   String
+  flowId    String?
+  flowName  String?
+  nodeKey   String?
+  nodeLabel String?
+  contactId String?
+  createdAt DateTime @default(now())
+
+  bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, createdAt])
+  @@index([botId, type])
+  @@index([createdAt])
 }
 
 /// One row per free-access bot and rolling month (anchored to Bot.createdAt).

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { resolveBotAi } from "@/lib/ai/bot";
+import { logBotEvent } from "@/lib/bot-logs";
 import { FREE_REPLY_MAX_OUTPUT_TOKENS } from "@/lib/ai/free-usage";
 import { currentFreeUsage, recordBotFreeReply } from "@/lib/ai/usage";
 import { runButtonAction } from "@/lib/flows/chat-runtime";
@@ -237,6 +238,14 @@ export async function POST(request: Request) {
       "[chat/click] Action failed:",
       error instanceof Error ? error.message : "unknown error",
     );
+    await logBotEvent({
+      botId: bot.id,
+      type: "ai_key",
+      message: `A button action failed: ${
+        error instanceof Error ? error.message : "unknown error"
+      }`,
+      contactId: contact.id,
+    });
     return json({ error: "That action could not be completed." }, 500);
   }
 

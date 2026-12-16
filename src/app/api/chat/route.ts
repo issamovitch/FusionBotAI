@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
 import { describeAiFailure, resolveBotAi } from "@/lib/ai/bot";
+import { logBotEvent } from "@/lib/bot-logs";
 import { FREE_REPLY_MAX_OUTPUT_TOKENS } from "@/lib/ai/free-usage";
 import { currentFreeUsage, recordBotFreeReply } from "@/lib/ai/usage";
 import { sendAiKeyFailureEmail } from "@/lib/email";
@@ -262,11 +263,31 @@ export async function POST(request: Request) {
           data: { lastAiError: text, lastAiErrorAt: new Date(failedAt) },
         });
         if (bot.agency?.email) {
-          await sendAiKeyFailureEmail(bot.agency.email, {
-            botName: bot.name,
-            botId: bot.id,
-            message: text,
-          });
+          try {
+            const sent = await sendAiKeyFailureEmail(bot.agency.email, {
+              botName: bot.name,
+              botId: bot.id,
+              message: text,
+            });
+            if (!sent.delivered) {
+              await logBotEvent({
+                botId: bot.id,
+                type: "email",
+                level: "warning",
+                message:
+                  "The API key failure alert email was not sent because SMTP is not configured.",
+              });
+            }
+          } catch (error) {
+            await logBotEvent({
+              botId: bot.id,
+              type: "email",
+              level: "warning",
+              message: `Could not send the API key failure alert email: ${
+                error instanceof Error ? error.message : "unknown error"
+              }`,
+            });
+          }
         }
       })().catch(() => undefined);
     },
@@ -297,6 +318,7 @@ export async function POST(request: Request) {
   let savedAudio: SavedUpload | null = null;
   let transcript = "";
   let transcriptionFailed = false;
+  let transcriptionFailure = "";
 
   if (voiceFile) {
     try {
@@ -328,6 +350,8 @@ export async function POST(request: Request) {
     }
     if (!elevenKey) {
       transcriptionFailed = true;
+      transcriptionFailure =
+        "The voice message could not be transcribed because the ElevenLabs key is missing or unreadable.";
     } else {
       try {
         const text = await transcribeSpeech(
@@ -339,6 +363,9 @@ export async function POST(request: Request) {
         transcript = text;
       } catch (error) {
         transcriptionFailed = true;
+        transcriptionFailure = `Voice message transcription failed: ${
+          error instanceof Error ? error.message.slice(0, 300) : "unknown error"
+        }`;
         console.error(
           "[elevenlabs] STT failed:",
           error instanceof Error
@@ -422,6 +449,17 @@ export async function POST(request: Request) {
     contactId: contact.id,
     message: userEvent,
   });
+
+  if (voiceFile && transcriptionFailed) {
+    await logBotEvent({
+      botId: bot.id,
+      type: "transcription",
+      message:
+        transcriptionFailure ||
+        "The voice message could not be transcribed. Please try again.",
+      contactId: contact.id,
+    });
+  }
 
   if (contact.handoffAt) {
     return json({
@@ -518,6 +556,15 @@ export async function POST(request: Request) {
         ? (error as { status: number }).status
         : 0;
 
+    await logBotEvent({
+      botId: bot.id,
+      type: "ai_key",
+      message: `AI request failed: ${
+        error instanceof Error ? error.message : "unknown error"
+      }`,
+      contactId: contact.id,
+    });
+
     if (botAi.usesOwnKey) return sendFallback();
 
     if (status === 429) {
@@ -535,6 +582,14 @@ export async function POST(request: Request) {
   }
 
   if (turn.kind === "limit") {
+    await logBotEvent({
+      botId: bot.id,
+      type: "free_limit",
+      level: "warning",
+      message:
+        "The monthly free AI reply limit was reached; the visitor received the fallback message.",
+      contactId: contact.id,
+    });
     return sendFallback({ limitReached: true });
   }
 
@@ -573,6 +628,7 @@ export async function POST(request: Request) {
       text: outgoing[0].text,
       fallbackPayload: outgoing[0].payload,
       logPrefix: "chat",
+      contactId: contact.id,
     });
     outgoing = [{ ...outgoing[0], payload: voicedPayload }];
   }

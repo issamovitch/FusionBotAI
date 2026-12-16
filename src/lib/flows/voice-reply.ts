@@ -1,5 +1,6 @@
 import "server-only";
 
+import { logBotEvent } from "@/lib/bot-logs";
 import { synthesizeSpeech } from "@/lib/elevenlabs";
 import type { MessagePayload } from "@/lib/flows/message-payload";
 import { voicePayload } from "@/lib/flows/message-payload";
@@ -23,11 +24,13 @@ export async function buildVoiceReplyPayload({
   text,
   fallbackPayload,
   logPrefix = "elevenlabs",
+  contactId,
 }: {
   bot: VoiceReplyBot;
   text: string;
   fallbackPayload: MessagePayload;
   logPrefix?: string;
+  contactId?: string | null;
 }): Promise<MessagePayload> {
   if (
     !bot.elevenlabsTtsEnabled ||
@@ -43,10 +46,17 @@ export async function buildVoiceReplyPayload({
   try {
     key = decryptSecret(bot.elevenlabsApiKey);
   } catch (error) {
+    const message = error instanceof Error ? error.message : "unknown error";
     console.error(
       `[${logPrefix}] Could not decrypt ElevenLabs key for TTS:`,
-      error instanceof Error ? error.message : "unknown error",
+      message,
     );
+    await logBotEvent({
+      botId: bot.id,
+      type: "elevenlabs_key",
+      message: `Could not read the saved ElevenLabs key: ${message}`,
+      contactId: contactId ?? null,
+    });
     return fallbackPayload;
   }
 
@@ -55,10 +65,15 @@ export async function buildVoiceReplyPayload({
     const saved = await saveGeneratedAudio(bot.id, audio.bytes, audio.mime);
     return voicePayload(text, saved.url);
   } catch (error) {
-    console.error(
-      `[${logPrefix}] TTS failed:`,
-      error instanceof Error ? error.message.slice(0, 300) : "unknown error",
-    );
+    const message =
+      error instanceof Error ? error.message.slice(0, 300) : "unknown error";
+    console.error(`[${logPrefix}] TTS failed:`, message);
+    await logBotEvent({
+      botId: bot.id,
+      type: "elevenlabs_key",
+      message: `Voice reply failed: ${message}`,
+      contactId: contactId ?? null,
+    });
     return fallbackPayload;
   }
 }

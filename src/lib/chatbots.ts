@@ -11,6 +11,10 @@ import {
   type AiAccess,
 } from "@/lib/ai/models";
 import { db } from "@/lib/db";
+import {
+  normalizeMenuConfig,
+  type BotMenuConfig,
+} from "@/lib/menu-config";
 import { maskSecret } from "@/lib/secrets";
 import {
   widgetThemeFromBot,
@@ -58,6 +62,7 @@ export const CHATBOT_SELECT = {
   temperature: true,
   maxOutputTokens: true,
   messageHistoryLength: true,
+  menuConfig: true,
   status: true,
   createdAt: true,
   themeMode: true,
@@ -123,6 +128,8 @@ export type ChatbotRow = {
   temperature: number;
   maxOutputTokens: number;
   messageHistoryLength: number;
+  /** Widget header menu configuration (Tools tab). */
+  menu: BotMenuConfig;
 };
 
 export function toChatbotRow(bot: ChatbotRecord): ChatbotRow {
@@ -172,5 +179,6 @@ export function toChatbotRow(bot: ChatbotRecord): ChatbotRow {
     temperature: bot.temperature,
     maxOutputTokens: bot.maxOutputTokens,
     messageHistoryLength: bot.messageHistoryLength,
+    menu: normalizeMenuConfig(bot.menuConfig),
   };
 }

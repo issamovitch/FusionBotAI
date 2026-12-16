@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { appUrlIsHttps } from "@/lib/app-url";
 import { apiUser, jsonError } from "@/lib/auth-guard";
+import { logBotEvent } from "@/lib/bot-logs";
 import { findOwnedBot } from "@/lib/chatbots";
 import { db } from "@/lib/db";
 import {
@@ -113,6 +114,12 @@ async function patchStripe(botId: string, body: Record<string, unknown>) {
       const message =
         error instanceof Error ? error.message : "unknown error";
       console.error("[stripe] Could not remove old webhook:", message);
+      await logBotEvent({
+        botId,
+        type: "webhook",
+        level: "warning",
+        message: `Could not remove the old Stripe webhook endpoint: ${message}`,
+      });
       return message;
     }
   }
@@ -145,8 +152,21 @@ async function patchStripe(botId: string, body: Record<string, unknown>) {
     await validateStripeKey(key);
   } catch (error) {
     if (error instanceof StripeError) {
+      await logBotEvent({
+        botId,
+        type: "stripe_key",
+        level: "warning",
+        message: `Stripe rejected the key: ${error.message}`,
+      });
       return jsonError(`Stripe rejected that key: ${error.message}`, 400);
     }
+    await logBotEvent({
+      botId,
+      type: "stripe_key",
+      level: "warning",
+      message:
+        "Could not reach Stripe to validate the key. Check the connection and try again.",
+    });
     return jsonError(
       "Could not reach Stripe to validate the key. Try again.",
       502,
@@ -178,6 +198,12 @@ async function patchStripe(botId: string, body: Record<string, unknown>) {
       const message =
         error instanceof Error ? error.message : "unknown error";
       console.error("[stripe] Could not create webhook endpoint:", message);
+      await logBotEvent({
+        botId,
+        type: "webhook",
+        level: "warning",
+        message: `Could not create the Stripe webhook endpoint: ${message}`,
+      });
       return jsonError(
         `Stripe key validated, but the webhook endpoint could not be created: ${message}`,
         error instanceof StripeError ? 400 : 502,
@@ -261,8 +287,21 @@ async function patchElevenLabs(botId: string, body: Record<string, unknown>) {
       await validateElevenLabsKey(key);
     } catch (error) {
       if (error instanceof ElevenLabsError && error.status < 500) {
+        await logBotEvent({
+          botId,
+          type: "elevenlabs_key",
+          level: "warning",
+          message: `ElevenLabs rejected the key: ${error.message}`,
+        });
         return jsonError(`ElevenLabs rejected that key: ${error.message}`, 400);
       }
+      await logBotEvent({
+        botId,
+        type: "elevenlabs_key",
+        level: "warning",
+        message:
+          "Could not reach ElevenLabs to validate the key. Check the connection and try again.",
+      });
       return jsonError(
         "Could not reach ElevenLabs to validate the key. Try again.",
         502,

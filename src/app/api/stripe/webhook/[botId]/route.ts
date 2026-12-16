@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 
+import { logBotEvent } from "@/lib/bot-logs";
 import { db } from "@/lib/db";
 import { handleCheckoutSessionEvent } from "@/lib/flows/checkout-confirmation";
 import { decryptSecret } from "@/lib/secrets";
@@ -36,6 +37,15 @@ export async function POST(request: Request, { params }: Params) {
     select: { stripeWebhookSecret: true },
   });
   if (!bot?.stripeWebhookSecret) {
+    if (bot) {
+      await logBotEvent({
+        botId,
+        type: "webhook",
+        level: "warning",
+        message:
+          "A Stripe webhook arrived, but no webhook signing secret is connected for this chatbot.",
+      });
+    }
     return NextResponse.json(
       { error: "Webhook is not configured for this chatbot." },
       { status: 400 },
@@ -46,6 +56,13 @@ export async function POST(request: Request, { params }: Params) {
   try {
     secret = decryptSecret(bot.stripeWebhookSecret);
   } catch {
+    await logBotEvent({
+      botId,
+      type: "webhook",
+      level: "warning",
+      message:
+        "A Stripe webhook arrived, but the saved webhook signing secret could not be read. Reconnect Stripe in Connections.",
+    });
     return NextResponse.json(
       { error: "Webhook signing secret is invalid." },
       { status: 400 },
@@ -60,6 +77,13 @@ export async function POST(request: Request, { params }: Params) {
       secret,
     )
   ) {
+    await logBotEvent({
+      botId,
+      type: "webhook",
+      level: "warning",
+      message:
+        "A Stripe webhook was rejected because its signature did not match the connected webhook secret.",
+    });
     return NextResponse.json(
       { error: "Invalid Stripe webhook signature." },
       { status: 400 },
@@ -95,6 +119,13 @@ export async function POST(request: Request, { params }: Params) {
       "[stripe/webhook] Could not record event:",
       error instanceof Error ? error.message : "unknown error",
     );
+    await logBotEvent({
+      botId,
+      type: "webhook",
+      message: `Could not record a Stripe webhook event: ${
+        error instanceof Error ? error.message : "unknown error"
+      }`,
+    });
     return NextResponse.json(
       { error: "Could not record webhook event." },
       { status: 500 },
@@ -122,6 +153,30 @@ export async function POST(request: Request, { params }: Params) {
       "[stripe/webhook] Event processing failed:",
       error instanceof Error ? error.message : "unknown error",
     );
+    await logBotEvent({
+      botId,
+      type: "webhook",
+      message: `Stripe webhook processing failed: ${
+        error instanceof Error ? error.message : "unknown error"
+      }`,
+      contactId:
+        typeof event.data?.object === "object" && event.data.object
+          ? (() => {
+              const metadata = (
+                event.data.object as {
+                  metadata?: Record<string, unknown>;
+                }
+              ).metadata;
+              const contactId =
+                typeof metadata?.contactId === "string"
+                  ? metadata.contactId.trim()
+                  : "";
+              return /^[A-Za-z0-9_-]{1,64}$/.test(contactId)
+                ? contactId
+                : null;
+            })()
+          : null,
+    });
     return NextResponse.json(
       { error: "Webhook processing failed." },
       { status: 500 },
