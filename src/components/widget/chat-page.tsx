@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { AudioPlayer } from "@/components/flows/audio-player";
 import { FlowMessage } from "@/components/flows/flow-message";
 import { IconTrash } from "@/components/ui/icons";
 import { DEFAULT_FLOW_MESSAGE_DELAY_MS } from "@/lib/flows/delays";
@@ -210,6 +211,7 @@ export function ChatPage({
   const recordChunksRef = useRef<Blob[]>([]);
   const recordStreamRef = useRef<MediaStream | null>(null);
   const recordTimerRef = useRef<number | null>(null);
+  const recordTicksRef = useRef(0);
   const recordDiscardRef = useRef(false);
 
   const css = useMemo(() => widgetThemeCss(theme), [theme]);
@@ -289,6 +291,7 @@ export function ChatPage({
       }
       recordStreamRef.current?.getTracks().forEach((track) => track.stop());
       recordStreamRef.current = null;
+      recordTicksRef.current = 0;
     },
     [],
   );
@@ -488,6 +491,7 @@ export function ChatPage({
     }
     cleanupRecordStream();
     recorderRef.current = null;
+    recordTicksRef.current = 0;
     setRecording(false);
     setRecordSeconds(0);
   }
@@ -537,6 +541,8 @@ export function ChatPage({
         recordChunksRef.current = [];
         const discard = recordDiscardRef.current;
         recordDiscardRef.current = false;
+        const ticks = recordTicksRef.current;
+        recordTicksRef.current = 0;
         clearRecordTimer();
         cleanupRecordStream();
         recorderRef.current = null;
@@ -551,15 +557,21 @@ export function ChatPage({
           setVoiceError("No audio was recorded. Please try again.");
           return;
         }
-        void sendVoice(blob);
+        const measuredSeconds = Math.min(
+          MAX_RECORDING_SECONDS,
+          Math.max(0.1, (ticks * 250) / 1000),
+        );
+        void sendVoice(blob, Math.round(measuredSeconds * 10) / 10);
       };
 
+      recordTicksRef.current = 0;
       recorder.start(250);
       setRecording(true);
       setRecordSeconds(0);
       let ticks = 0;
       recordTimerRef.current = window.setInterval(() => {
         ticks += 1;
+        recordTicksRef.current = ticks;
         const elapsedSeconds = (ticks * 250) / 1000;
         setRecordSeconds(
           Math.min(MAX_RECORDING_SECONDS, Math.floor(elapsedSeconds)),
@@ -571,13 +583,14 @@ export function ChatPage({
     } catch {
       cleanupRecordStream();
       recorderRef.current = null;
+      recordTicksRef.current = 0;
       setRecording(false);
       setRecordSeconds(0);
       setVoiceError("Microphone permission was denied or unavailable.");
     }
   }
 
-  async function sendVoice(blob: Blob) {
+  async function sendVoice(blob: Blob, duration: number) {
     if (preview || !visitor || sending) return;
     const clientId = newId();
     const localUrl = URL.createObjectURL(blob);
@@ -589,7 +602,10 @@ export function ChatPage({
         key: `local:${clientId}`,
         text: "",
         from: "user",
-        payload: mediaPayload("audio", localUrl, "", localFile.name),
+        payload: mediaPayload("audio", localUrl, "", localFile.name, {
+          duration,
+          fileSize: blob.size,
+        }),
       },
     ]);
     refocusRef.current = true;
@@ -602,6 +618,7 @@ export function ChatPage({
       form.append("visitorId", visitor);
       form.append("channel", "web");
       form.append("clientId", clientId);
+      form.append("duration", String(duration));
       form.append("audio", localFile);
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -937,10 +954,11 @@ export function ChatPage({
       >
         <div ref={contentRef} className="space-y-2.5">
           {messages.map((message) => {
-            const rawUserAudioUrl =
+            const userAudioPayload =
               message.from === "user" && message.payload?.kind === "audio"
-                ? message.payload.url
-                : "";
+                ? message.payload
+                : null;
+            const rawUserAudioUrl = userAudioPayload?.url ?? "";
             const userAudioUrl = rawUserAudioUrl.startsWith("blob:")
               ? rawUserAudioUrl
               : safeMediaUrl(rawUserAudioUrl);
@@ -962,11 +980,10 @@ export function ChatPage({
                       onAction={(button) => void runButton(button)}
                     />
                   ) : userAudioUrl ? (
-                    <audio
+                    <AudioPlayer
                       src={userAudioUrl}
-                      controls
-                      preload="metadata"
-                      className="fb-audio w-full max-w-[240px]"
+                      duration={userAudioPayload?.duration}
+                      className="max-w-[240px]"
                     />
                   ) : (
                     message.text

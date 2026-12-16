@@ -61,6 +61,10 @@ const mediaFields = {
   url: z.string(),
   caption: z.string().default(""),
   fileName: z.string().default(""),
+  /** Audio duration in seconds, measured while recording or read by the player. */
+  duration: z.number().nonnegative().max(3600).optional(),
+  /** Uploaded file size in bytes, shown on file messages. */
+  fileSize: z.number().int().nonnegative().max(2_000_000_000).optional(),
 };
 
 const imagePayloadSchema = z.object({
@@ -203,8 +207,29 @@ export function mediaPayload(
   url: string,
   caption = "",
   fileName = "",
+  extra?: { duration?: number; fileSize?: number },
 ): MessagePayload {
-  return { v: 1, kind, url, caption, fileName };
+  const duration =
+    typeof extra?.duration === "number" &&
+    Number.isFinite(extra.duration) &&
+    extra.duration >= 0
+      ? Math.round(extra.duration * 100) / 100
+      : undefined;
+  const fileSize =
+    typeof extra?.fileSize === "number" &&
+    Number.isFinite(extra.fileSize) &&
+    extra.fileSize >= 0
+      ? Math.round(extra.fileSize)
+      : undefined;
+  return {
+    v: 1,
+    kind,
+    url,
+    caption,
+    fileName,
+    ...(duration !== undefined ? { duration } : {}),
+    ...(fileSize !== undefined ? { fileSize } : {}),
+  };
 }
 
 export function voicePayload(text: string, url: string): MessagePayload {

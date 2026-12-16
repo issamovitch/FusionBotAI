@@ -140,6 +140,7 @@ export async function POST(request: Request) {
     clientId?: unknown;
   };
   let voiceFile: File | null = null;
+  let voiceDuration: number | undefined;
 
   if (isMultipart) {
     let form: FormData;
@@ -164,6 +165,15 @@ export async function POST(request: Request) {
       return json({ error: "Record a voice message first." }, 400);
     }
     voiceFile = audio;
+    const durationValue = field("duration");
+    const parsedDuration = durationValue ? Number(durationValue) : NaN;
+    if (
+      Number.isFinite(parsedDuration) &&
+      parsedDuration > 0 &&
+      parsedDuration <= 300
+    ) {
+      voiceDuration = Math.round(parsedDuration * 100) / 100;
+    }
   } else {
     let body: unknown;
     try {
@@ -342,7 +352,10 @@ export async function POST(request: Request) {
   const storedUserText = voiceFile ? transcript : message;
   const userPayload =
     voiceFile && savedAudio
-      ? mediaPayload("audio", savedAudio.url, "", savedAudio.name)
+      ? mediaPayload("audio", savedAudio.url, "", savedAudio.name, {
+          duration: voiceDuration,
+          fileSize: savedAudio.size,
+        })
       : undefined;
 
   const ip = clientIp(request);

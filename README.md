@@ -537,11 +537,14 @@ from a bot's **Flows** and **Variables** tabs.
   selected voice's `preview_url` directly without generating audio. Two switches control **Voice
   replies (TTS)** and **Voice messages (STT)**.
 - **STT:** when enabled, the widget shows a record button next to send with a visible timer and
-  30-second automatic stop. Recordings are saved as uploads under `public/uploads/<botId>/`,
-  transcribed with ElevenLabs Scribe, and the transcript goes through the same pipeline as a typed
-  message. The widget shows the audio player for that message; the contact page shows the player
-  plus the transcript. Failed transcription replies exactly “Couldn't understand the audio, please
-  try again or type.” without calling the AI. The free limit is unchanged (only the AI reply counts).
+  30-second automatic stop. The recording duration is measured while recording and stored with the
+  message so the player shows the right length (Chrome WebM files otherwise report 0:00); older
+  visitor audio messages are probed on load. Recordings are saved as uploads under
+  `public/uploads/<botId>/`, transcribed with ElevenLabs Scribe, and the transcript goes through the
+  same pipeline as a typed message. The widget shows the audio player for that message; the contact
+  page shows the player plus the transcript. Failed transcription replies exactly “Couldn't
+  understand the audio, please try again or type.” without calling the AI. The free limit is
+  unchanged (only the AI reply counts).
 - **TTS:** only normal AI text replies are converted. Flow nodes, AI node output, structured data,
   button labels, system messages and human handoff replies are never converted. Audio is generated
   once with the selected voice, saved under the bot's uploads and attached to the message so reloads
@@ -560,8 +563,11 @@ from a bot's **Flows** and **Variables** tabs.
   is used locally when the variable is empty).
 - Uploads go to `public/uploads/<botId>/` with generated names, a size cap and
   a strict type allow list (HTML/SVG/JS are rejected; image magic bytes are
-  checked). `GET /uploads/<botId>/<file>` streams them with `nosniff`, because
-  files written after a production build are not in the public manifest.
+  checked). The original upload name/size/mime are kept in a hidden `.meta/`
+  sidecar so the Files page and file messages show the original name (e.g.
+  `Price list.pdf`) and use it as the download name. `GET /uploads/<botId>/<file>`
+  streams them with `nosniff`, because files written after a production build
+  are not in the public manifest.
 - Deleting a bot (or its agency account) removes its upload folder.
 - Link nodes fetch Open Graph metadata server-side through the SSRF guard and
   cache it for 7 days in `LinkPreview`; the builder can refresh the cache.
@@ -694,15 +700,20 @@ preview of the real widget on the right. Everything is saved per bot.
   is set), or an uploaded image; bottom right or bottom left.
 - **Corner style** — rounded or square.
 - **Widget size** — compact (340×520), normal (400×620) or large (460×720).
-- **Reset to defaults** restores the default theme; **Save** persists it.
+- **Reset to default style** (top of the page and bottom of the form) opens a
+  confirmation dialog (“This resets all theme settings and removes your custom
+  CSS”), then restores every style setting, clears custom CSS, saves, and updates
+  the preview. Bot name and avatar are kept. **Save** persists edits.
 
 The theme is applied inside the widget iframe as one `<style>` block generated
 by `src/lib/widget-theme.ts`: selected-font `@font-face` rules first, then CSS
 variables, the `fb-` part classes, and the bot's custom CSS last.
 `public/widget.js` applies the launcher position,
 launcher icon, panel size, corners and dark panel background from the public
-config (`/api/widget/[publicId]`); custom CSS is never injected into the host
-page.
+config (`/api/widget/[publicId]`). Custom CSS stays inside the iframe except
+rules targeting `.fb-launcher`: those are extracted, sanitized and scoped under
+`#fb-widget` so they style only our launcher on the host page and never the
+client's site.
 
 ### Live preview
 
@@ -713,8 +724,8 @@ audio message served from `/uploads/preview/sample-voice.mp3` (committed via a
 `postMessage` (`fusionbot:preview-theme`; the iframe announces
 `fusionbot:preview-ready`), so every change applies instantly without saving.
 Preview mode skips history, realtime and network calls; sending a message or
-clicking a button is simulated locally. A Desktop / Mobile switch changes the
-preview frame size.
+clicking a button is simulated locally. The single preview frame matches the
+selected widget size.
 
 ### Custom CSS (Advanced)
 
@@ -735,6 +746,7 @@ preview frame size.
 | `fb-bubble-bot` | Bot message bubble |
 | `fb-bubble-visitor` | Visitor message bubble |
 | `fb-button` | Message button |
+| `fb-file` | File download message |
 | `fb-quick-reply` | Quick reply chip |
 | `fb-card` | Card message |
 | `fb-carousel` | Carousel of cards |

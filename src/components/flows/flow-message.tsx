@@ -2,6 +2,8 @@
 
 /* eslint-disable @next/next/no-img-element -- flow media URLs are arbitrary agency-provided files; next/image cannot optimize them. */
 
+import { AudioPlayer } from "@/components/flows/audio-player";
+import { formatFileSize } from "@/lib/flows/files";
 import {
   displayHost,
   safeEmbedUrl,
@@ -173,13 +175,7 @@ export function FlowMessage({
       <div className="space-y-1.5">
         <p className="whitespace-pre-wrap break-words">{parsed.text || text}</p>
         {audio ? (
-          <audio
-            src={audio}
-            controls
-            preload="metadata"
-            autoPlay={autoPlayAudio}
-            className="fb-audio w-full"
-          />
+          <AudioPlayer src={audio} autoPlay={autoPlayAudio} />
         ) : (
           <p className="text-[11px] text-zinc-500">The audio is unavailable.</p>
         )}
@@ -261,7 +257,7 @@ export function FlowMessage({
     return (
       <div className="space-y-1.5">
         {audio ? (
-          <audio src={audio} controls className="fb-audio w-full" />
+          <AudioPlayer src={audio} duration={parsed.duration} />
         ) : (
           <p className="text-[11px] text-zinc-500">The audio is unavailable.</p>
         )}
@@ -272,6 +268,7 @@ export function FlowMessage({
 
   if (parsed.kind === "file") {
     const file = safeMediaUrl(parsed.url);
+    const fileName = parsed.fileName || "Download file";
     return (
       <div className="space-y-1.5">
         {file ? (
@@ -280,10 +277,50 @@ export function FlowMessage({
             target="_blank"
             rel="noopener noreferrer"
             download={parsed.fileName || undefined}
-            className="fb-button flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-50"
+            className="fb-file flex w-full items-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-left text-zinc-700 transition hover:opacity-90"
           >
-            <span aria-hidden>↓</span>
-            <span className="truncate">{parsed.fileName || "Download file"}</span>
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-500"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M6 3.5h7l5 5v12H6v-17Z" />
+                <path d="M13 3.5v5h5M9 13h6M9 16.5h4" />
+              </svg>
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[11px] font-semibold">
+                {fileName}
+              </span>
+              {typeof parsed.fileSize === "number" && parsed.fileSize > 0 ? (
+                <span className="block text-[10px] text-zinc-500">
+                  {formatFileSize(parsed.fileSize)}
+                </span>
+              ) : null}
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-zinc-400">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 4v11M8 11l4 4 4-4M5 19h14" />
+              </svg>
+            </span>
           </a>
         ) : (
           <p className="text-[11px] text-zinc-500">The file is unavailable.</p>

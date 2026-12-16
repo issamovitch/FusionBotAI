@@ -150,6 +150,11 @@
   var style = document.createElement("style");
   style.textContent = CSS;
 
+  // Host-page rules extracted from the bot's custom CSS for `.fb-launcher`
+  // only, already scoped under `#fb-widget` by the server. Kept in a separate
+  // style element appended after the base styles so custom rules win.
+  var launcherStyle = document.createElement("style");
+
   var root = document.createElement("div");
   root.id = "fb-widget";
   root.innerHTML =
@@ -220,6 +225,7 @@
 
   var head = document.head || document.documentElement;
   head.appendChild(style);
+  head.appendChild(launcherStyle);
   (document.body || document.documentElement).appendChild(root);
   panel.setAttribute("aria-hidden", isOpen ? "false" : "true");
 
@@ -267,6 +273,9 @@
     var theme = (bot && bot.theme) || {};
     var accent = theme.color || (bot && bot.color) || "#4f46e5";
     root.style.setProperty("--fb-accent", accent);
+
+    launcherStyle.textContent =
+      typeof theme.launcherCss === "string" ? theme.launcherCss : "";
 
     root.classList.toggle(
       "fb-left",

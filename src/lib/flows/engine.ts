@@ -59,6 +59,7 @@ import {
   type FlowStepSnapshot,
 } from "@/lib/flows/types";
 import { interpolateVariables } from "@/lib/flows/variables";
+import { uploadInfoForUrl } from "@/lib/flows/uploads";
 import { botStripeKey, createCheckoutSession } from "@/lib/stripe";
 
 export const MAX_CHAINED_FLOW_RUNS = 5;
@@ -485,10 +486,17 @@ export async function runFlowById({
         break;
       }
 
+      // Uploaded files keep their original name and byte size beside the
+      // generated storage name; use them instead of the UUID URL.
+      const uploadInfo = await uploadInfoForUrl(runtime.botId, url);
+      const displayFileName = uploadInfo?.name || fileName;
+
       pushMessage({
         stepKey: step.key,
-        text: caption || fileName || MEDIA_NODE_LABELS[step.type],
-        payload: mediaPayload(step.type, url, caption, fileName),
+        text: caption || displayFileName || MEDIA_NODE_LABELS[step.type],
+        payload: mediaPayload(step.type, url, caption, displayFileName, {
+          ...(uploadInfo?.size ? { fileSize: uploadInfo.size } : {}),
+        }),
       });
       currentKey = step.nextKey;
       continue;

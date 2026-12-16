@@ -1,7 +1,15 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { db } from "@/lib/db";
@@ -179,6 +187,126 @@ export type SavedUpload = {
   mime: string;
 };
 
+/** Original upload metadata kept beside generated storage names. */
+export type UploadMeta = {
+  name: string;
+  size?: number;
+  mime?: string;
+};
+
+export type UploadInfo = {
+  storedName: string;
+  name: string;
+  size: number;
+  mime: string;
+};
+
+const STORED_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
+const META_DIRECTORY = ".meta";
+
+function botUploadDirectory(botId: string): string {
+  return path.join(process.cwd(), "public", "uploads", botId);
+}
+
+function metaPath(botId: string, storedName: string): string {
+  return path.join(
+    botUploadDirectory(botId),
+    META_DIRECTORY,
+    `${storedName}.json`,
+  );
+}
+
+async function writeUploadMeta(
+  botId: string,
+  storedName: string,
+  meta: UploadMeta,
+): Promise<void> {
+  try {
+    const directory = path.join(botUploadDirectory(botId), META_DIRECTORY);
+    await mkdir(directory, { recursive: true });
+    await writeFile(metaPath(botId, storedName), JSON.stringify(meta), {
+      flag: "w",
+    });
+  } catch (error) {
+    // The file itself is already saved; metadata is best-effort.
+    console.warn(
+      "[flows/uploads] Could not save upload metadata:",
+      error instanceof Error ? error.message : "unknown error",
+    );
+  }
+}
+
+async function readUploadMeta(
+  botId: string,
+  storedName: string,
+): Promise<UploadMeta | null> {
+  if (
+    !STORED_FILE_NAME.test(storedName) ||
+    path.basename(storedName) !== storedName
+  ) {
+    return null;
+  }
+  try {
+    const raw = await readFile(metaPath(botId, storedName), "utf8");
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    const name =
+      typeof record.name === "string" ? record.name.trim().slice(0, 255) : "";
+    if (!name) return null;
+    const meta: UploadMeta = { name };
+    if (
+      typeof record.size === "number" &&
+      Number.isFinite(record.size) &&
+      record.size >= 0
+    ) {
+      meta.size = record.size;
+    }
+    if (typeof record.mime === "string" && record.mime.trim()) {
+      meta.mime = record.mime.trim();
+    }
+    return meta;
+  } catch {
+    return null;
+  }
+}
+
+function storedNameFromUrl(botId: string, url: string): string | null {
+  const prefix = `/uploads/${botId}/`;
+  if (!url.startsWith(prefix)) return null;
+  const name = url.slice(prefix.length).split(/[?#]/)[0] ?? "";
+  if (
+    !name ||
+    !STORED_FILE_NAME.test(name) ||
+    path.basename(name) !== name
+  ) {
+    return null;
+  }
+  return name;
+}
+
+/** Resolves the original name/size of a stored upload from its public URL. */
+export async function uploadInfoForUrl(
+  botId: string,
+  url: string,
+): Promise<UploadInfo | null> {
+  const storedName = storedNameFromUrl(botId, url);
+  if (!storedName) return null;
+  const meta = await readUploadMeta(botId, storedName);
+  const info = await stat(
+    path.join(botUploadDirectory(botId), storedName),
+  ).catch(() => null);
+  if (!meta && !info) return null;
+  return {
+    storedName,
+    name: meta?.name || storedName,
+    size: meta?.size ?? info?.size ?? 0,
+    mime: meta?.mime || mimeFromFileName(storedName),
+  };
+}
+
 /** Removes every upload of a deleted bot. */
 export async function deleteBotUploads(botId: string): Promise<void> {
   await rm(path.join(process.cwd(), "public", "uploads", botId), {
@@ -239,9 +367,14 @@ export async function saveUpload(
   }
 
   const fileName = `${randomUUID()}.${extension}`;
-  const directory = path.join(process.cwd(), "public", "uploads", botId);
+  const directory = botUploadDirectory(botId);
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, fileName), buffer, { flag: "wx" });
+  await writeUploadMeta(botId, fileName, {
+    name: originalName,
+    size: file.size,
+    mime: declaredMime || "application/octet-stream",
+  });
 
   return {
     url: `/uploads/${botId}/${fileName}`,
@@ -273,12 +406,18 @@ export async function saveGeneratedAudio(
     throw new UploadError("Unsupported generated audio type.");
   }
   const fileName = `${randomUUID()}.${extension}`;
-  const directory = path.join(process.cwd(), "public", "uploads", botId);
+  const directory = botUploadDirectory(botId);
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, fileName), bytes, { flag: "wx" });
+  const displayName = `voice-reply.${extension}`;
+  await writeUploadMeta(botId, fileName, {
+    name: displayName,
+    size: bytes.byteLength,
+    mime: normalizedMime || "audio/mpeg",
+  });
   return {
     url: `/uploads/${botId}/${fileName}`,
-    name: `voice-reply.${extension}`,
+    name: displayName,
     size: bytes.byteLength,
     mime: normalizedMime || "audio/mpeg",
   };
@@ -396,12 +535,17 @@ export async function listBotUploads(botId: string): Promise<BotFile[]> {
         );
         if (!info?.isFile()) return null;
         const reference = refs.get(entry.name);
+        const meta = await readUploadMeta(botId, entry.name);
         return {
           name: entry.name,
           url: `/uploads/${botId}/${entry.name}`,
-          displayName: reference?.displayName || entry.name,
+          displayName:
+            meta?.name || reference?.displayName || entry.name,
           size: info.size,
-          mime: mimeFromFileName(entry.name),
+          mime:
+            meta?.mime && meta.mime !== "application/octet-stream"
+              ? meta.mime
+              : mimeFromFileName(entry.name),
           kind: kindFromFileName(entry.name),
           createdAt: info.mtime.toISOString(),
           usedBy: reference ? [...reference.flows] : [],
@@ -414,8 +558,6 @@ export async function listBotUploads(botId: string): Promise<BotFile[]> {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-const STORED_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
-
 /** Deletes one stored upload from `public/uploads/<botId>/`. */
 export async function deleteBotUpload(
   botId: string,
@@ -425,8 +567,9 @@ export async function deleteBotUpload(
   if (!STORED_FILE_NAME.test(name) || path.basename(name) !== name) {
     throw new UploadError("Invalid file name.", 400);
   }
+  await unlink(metaPath(botId, name)).catch(() => undefined);
   try {
-    await unlink(path.join(process.cwd(), "public", "uploads", botId, name));
+    await unlink(path.join(botUploadDirectory(botId), name));
     return true;
   } catch (error) {
     if (

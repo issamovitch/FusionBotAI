@@ -89,6 +89,7 @@ export const WIDGET_CLASS_NAMES = [
   { name: "fb-bubble-visitor", description: "Visitor message bubble" },
   { name: "fb-bubble-text", description: "Text inside a message bubble" },
   { name: "fb-button", description: "Message button" },
+  { name: "fb-file", description: "File download message" },
   { name: "fb-quick-reply", description: "Quick reply chip" },
   { name: "fb-card", description: "Card message" },
   { name: "fb-carousel", description: "Carousel of cards" },
@@ -96,7 +97,7 @@ export const WIDGET_CLASS_NAMES = [
   { name: "fb-input", description: "Message input" },
   { name: "fb-send", description: "Send button" },
   { name: "fb-record", description: "Voice record button" },
-  { name: "fb-launcher", description: "Floating launcher button" },
+  { name: "fb-launcher", description: "Floating launcher button (embed shell)" },
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -161,6 +162,154 @@ export function sanitizeCustomCss(input: unknown): string {
   }
 
   return css;
+}
+
+function splitSelectorList(value: string): string[] {
+  const selectors: string[] = [];
+  let current = "";
+  let depth = 0;
+  let quote = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if (quote) {
+      current += char;
+      if (char === "\\" && index + 1 < value.length) {
+        index += 1;
+        current += value[index];
+      } else if (char === quote) {
+        quote = "";
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+      continue;
+    }
+    if (char === "(" || char === "[") depth += 1;
+    else if (char === ")" || char === "]") depth = Math.max(0, depth - 1);
+
+    if (char === "," && depth === 0) {
+      if (current.trim()) selectors.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim()) selectors.push(current.trim());
+  return selectors;
+}
+
+function findBlockEnd(css: string, openIndex: number): number {
+  let depth = 0;
+  let quote = "";
+  for (let index = openIndex; index < css.length; index += 1) {
+    const char = css[index];
+    if (quote) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return css.length;
+}
+
+const LAUNCHER_SELECTOR = /\.fb-launcher(?![\w-])/;
+const GROUPING_AT_RULES = new Set([
+  "media",
+  "supports",
+  "layer",
+  "container",
+  "scope",
+  "document",
+]);
+
+function scopeLauncherRules(css: string): string {
+  const output: string[] = [];
+  let index = 0;
+
+  while (index < css.length) {
+    while (index < css.length && /\s/.test(css[index])) index += 1;
+    if (index >= css.length) break;
+
+    const preludeStart = index;
+    let quote = "";
+    let roundDepth = 0;
+    while (index < css.length) {
+      const char = css[index];
+      if (quote) {
+        if (char === "\\") index += 1;
+        else if (char === quote) quote = "";
+        index += 1;
+        continue;
+      }
+      if (char === '"' || char === "'") {
+        quote = char;
+        index += 1;
+        continue;
+      }
+      if (char === "(") roundDepth += 1;
+      else if (char === ")") roundDepth = Math.max(0, roundDepth - 1);
+      if ((char === "{" && roundDepth === 0) || (char === ";" && roundDepth === 0)) {
+        break;
+      }
+      index += 1;
+    }
+
+    if (index >= css.length) break;
+    const prelude = css.slice(preludeStart, index).trim();
+    if (css[index] === ";") {
+      index += 1;
+      continue;
+    }
+
+    const blockEnd = findBlockEnd(css, index);
+    const body = css.slice(index + 1, blockEnd);
+    index = blockEnd + 1;
+    if (!prelude) continue;
+
+    if (prelude.startsWith("@")) {
+      const atName = /^@([A-Za-z-]+)/.exec(prelude)?.[1]?.toLowerCase() ?? "";
+      if (!GROUPING_AT_RULES.has(atName)) continue;
+      const inner = scopeLauncherRules(body);
+      if (inner) output.push(`${prelude}{${inner}}`);
+      continue;
+    }
+
+    const selectors = splitSelectorList(prelude)
+      .filter((selector) => LAUNCHER_SELECTOR.test(selector))
+      .map((selector) =>
+        selector.startsWith("#fb-widget")
+          ? selector
+          : `#fb-widget ${selector}`,
+      );
+    if (selectors.length === 0) continue;
+    const declarations = body.trim();
+    if (!declarations) continue;
+    output.push(`${selectors.join(",")}{${declarations}}`);
+  }
+
+  return output.join("\n");
+}
+
+/**
+ * Only the `.fb-launcher` rules from custom CSS, rewritten under `#fb-widget`
+ * so they can safely style the embed shell on the host page without touching
+ * anything else on the client's site.
+ */
+export function launcherCustomCss(input: unknown): string {
+  const css = sanitizeCustomCss(input).replace(/\/\*[\s\S]*?\*\//g, "");
+  if (!css.trim()) return "";
+  return sanitizeCustomCss(scopeLauncherRules(css));
 }
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -318,13 +467,16 @@ export function widgetThemeCss(input: WidgetTheme): string {
     `.fb-typing{background:var(--fb-bot-bg);border-color:var(--fb-border);border-radius:var(--fb-bubble-radius);border-bottom-left-radius:var(--fb-tail-radius);}`,
     `.fb-typing-dot{background:var(--fb-muted);}`,
     `.fb-button{background:var(--fb-button-bg);color:var(--fb-button-text);border-color:var(--fb-border);border-radius:var(--fb-radius-sm);}`,
+    `.fb-file{background:var(--fb-card-bg);color:var(--fb-text);border-color:var(--fb-border);border-radius:var(--fb-radius-sm);}`,
     `.fb-quick-reply{background:var(--fb-button-bg);color:var(--fb-accent);border-color:var(--fb-accent);border-radius:999px;}`,
     `.fb-card{background:var(--fb-card-bg);border-color:var(--fb-border);border-radius:var(--fb-radius-md);color:var(--fb-text);}`,
     `.fb-card-title{color:var(--fb-text);}`,
     `.fb-card-text{color:var(--fb-muted);}`,
     `.fb-caption{color:var(--fb-muted);}`,
     `.fb-list{background:var(--fb-card-bg);border-color:var(--fb-border);border-radius:var(--fb-radius-md);color:var(--fb-text);}`,
-    `.fb-audio{width:100%;}`,
+    `.fb-audio{width:100%;background:var(--fb-card-bg);color:var(--fb-text);border-color:var(--fb-border);border-radius:var(--fb-radius-sm);}`,
+    `.fb-audio button{background:var(--fb-accent);color:var(--fb-accent-text);}`,
+    `.fb-audio input{accent-color:var(--fb-accent);}`,
     `.fb-input{background:var(--fb-input-bg);color:var(--fb-input-text);border-color:var(--fb-border);border-radius:var(--fb-radius-sm);}`,
     `.fb-input::placeholder{color:var(--fb-placeholder);}`,
     `.fb-send{background:var(--fb-accent);color:var(--fb-accent-text);border-radius:var(--fb-radius-sm);}`,

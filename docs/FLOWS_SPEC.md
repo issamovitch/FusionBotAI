@@ -70,7 +70,7 @@ and on the contact page.
 | GIF | A GIF picked from Giphy search |
 | Video | A video (upload, URL or YouTube/Vimeo) |
 | Audio | An audio file (upload or URL) |
-| File | A downloadable file (upload or URL) |
+| File | A downloadable file (upload or URL); shows `.fb-file` with original name and size |
 | Link | A link with preview |
 | Buttons | Text plus buttons (see below) |
 | Quick replies | Short reply chips (see below) |
@@ -142,7 +142,9 @@ default; a Typing delay node overrides that default for the next message.
   no generation). Two switches enable **Voice replies (TTS)** and **Voice messages (STT)**.
   Disconnecting clears the key, selected voice and both switches.
 - **STT (Voice messages):** when enabled, the widget shows a record button next to send. Max 30
-  seconds with a visible timer and automatic stop. Audio is uploaded and saved under
+  seconds with a visible timer and automatic stop. Duration is measured while recording and stored
+  with the message (Chrome WebM otherwise shows 0:00); the custom player also probes older visitor
+  audio messages for their duration. Audio is uploaded and saved under
   `public/uploads/<botId>/` like other uploads, then transcribed server-side with ElevenLabs Scribe.
   The transcript goes through the exact same pipeline as a typed message (AI routing, triggers,
   flows). The widget shows the audio player for the visitor's message; the contact page shows the
@@ -258,13 +260,16 @@ Theme fields:
   bottom left).
 - **Corner style:** rounded or square.
 - **Widget size:** compact, normal or large.
-- **Reset to defaults** and **Save**.
+- **Reset to default style** (visible at the top of the page and bottom of the form) opens a
+  confirmation dialog (“This resets all theme settings and removes your custom CSS”), restores every
+  style setting to its default, clears custom CSS, saves and updates the preview. Bot name and avatar
+  are kept. **Save** persists edits.
 
 Live preview: the real `/chatbot/[publicId]?preview=1` page in an iframe, showing sample messages
 (bot text, visitor text, buttons, a card, and a playable audio message served from
 `/uploads/preview/sample-voice.mp3`) and updating instantly as the form changes. Preview mode makes
-no history, realtime or AI calls and simulates replies locally. A Desktop / Mobile switch changes
-the preview size.
+no history, realtime or AI calls and simulates replies locally. The single preview frame matches the
+selected widget size.
 
 Custom CSS:
 
@@ -273,11 +278,15 @@ Custom CSS:
 - Limit: 20 KB. Non-CSS is stripped (`</style>`, script tags/HTML, external `@import`).
 - The documented class list is shown next to the box. These class names are stable and never
   renamed: `fb-container`, `fb-header`, `fb-avatar`, `fb-body`, `fb-bubble-bot`,
-  `fb-bubble-visitor`, `fb-button`, `fb-quick-reply`, `fb-card`, `fb-carousel`, `fb-audio`,
-  `fb-input`, `fb-send`, `fb-record`, `fb-launcher` (plus helpers `fb-title`, `fb-subtitle`,
-  `fb-bubble-text`, `fb-card-title`, `fb-card-text`, `fb-caption`, `fb-list`).
+  `fb-bubble-visitor`, `fb-button`, `fb-file`, `fb-quick-reply`, `fb-card`, `fb-carousel`,
+  `fb-audio`, `fb-input`, `fb-send`, `fb-record`, `fb-launcher` (plus helpers `fb-title`,
+  `fb-subtitle`, `fb-bubble-text`, `fb-card-title`, `fb-card-text`, `fb-caption`, `fb-list`).
+- File messages use `.fb-file` with a neutral default style (file icon, original name, size) and
+  download using the original uploaded file name, not the generated storage UUID.
 - Launcher position, panel size, corners, dark panel background and launcher icon are applied by
-  `public/widget.js` from the public widget config; custom CSS stays inside the iframe.
+  `public/widget.js` from the public widget config. Custom CSS stays inside the iframe except
+  `.fb-launcher` rules, which are sanitized, scoped under `#fb-widget` and applied to the host-page
+  launcher so they never affect the client's website.
 
 ## 8. Not included
 

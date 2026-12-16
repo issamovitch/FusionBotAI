@@ -3,7 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { FontPicker } from "@/components/chatbots/font-picker";
-import { IconCheck, IconCode, IconUpload, IconX } from "@/components/ui/icons";
+import { Modal } from "@/components/ui/modal";
+import {
+  IconCheck,
+  IconCode,
+  IconRefresh,
+  IconUpload,
+  IconX,
+} from "@/components/ui/icons";
 import type { ChatbotRow } from "@/lib/chatbots";
 import { toastSuccess } from "@/lib/toast";
 import {
@@ -56,6 +63,32 @@ function toStyleForm(chatbot: ChatbotRow): StyleForm {
   };
 }
 
+function stylePayload(source: StyleForm): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    name: source.name.trim(),
+    theme: {
+      color: source.theme.color,
+      mode: source.theme.mode,
+      font: source.theme.font,
+      subtitle: source.theme.subtitle,
+      launcherPosition: source.theme.launcherPosition,
+      corners: source.theme.corners,
+      size: source.theme.size,
+      customCss: source.theme.customCss,
+    },
+  };
+  // omit = keep the saved image, null = remove, data URL = replace.
+  if (source.avatarUrl === "") payload.avatarUrl = null;
+  else if (source.avatarUrl.startsWith("data:")) {
+    payload.avatarUrl = source.avatarUrl;
+  }
+  if (source.launcherIconUrl === "") payload.launcherIconUrl = null;
+  else if (source.launcherIconUrl.startsWith("data:")) {
+    payload.launcherIconUrl = source.launcherIconUrl;
+  }
+  return payload;
+}
+
 function ChoiceGroup<T extends string>({
   value,
   options,
@@ -98,10 +131,11 @@ export function StylePanel({
 }) {
   const [form, setForm] = useState<StyleForm>(() => toStyleForm(chatbot));
   const [colorText, setColorText] = useState(chatbot.theme.color);
-  const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [previewReady, setPreviewReady] = useState(false);
   // Bumped on every ready announcement so a reloaded iframe gets the form again.
   const [previewSync, setPreviewSync] = useState(0);
@@ -112,8 +146,8 @@ export function StylePanel({
   const sizeOption =
     WIDGET_SIZE_OPTIONS.find((option) => option.value === form.theme.size) ??
     WIDGET_SIZE_OPTIONS[1];
-  const frameWidth = device === "mobile" ? 360 : sizeOption.width;
-  const frameHeight = device === "mobile" ? 640 : sizeOption.height;
+  const frameWidth = sizeOption.width;
+  const frameHeight = sizeOption.height;
   const rounded = form.theme.corners === "rounded";
   const previewTheme = useMemo<WidgetTheme>(
     () => ({
@@ -219,14 +253,56 @@ export function StylePanel({
     reader.readAsDataURL(file);
   }
 
-  function resetToDefaults() {
-    setForm((current) => ({
-      ...current,
+  async function resetToDefaults() {
+    if (resetting) return;
+    const previous = form;
+    const nextForm: StyleForm = {
+      ...form,
+      // Name and avatar are identity, not style: keep both.
+      name: form.name.trim() || chatbot.name,
       launcherIconUrl: "",
       theme: { ...DEFAULT_WIDGET_THEME },
-    }));
-    setColorText(DEFAULT_WIDGET_THEME.color);
+    };
+
     setError(null);
+    setForm(nextForm);
+    setColorText(DEFAULT_WIDGET_THEME.color);
+    setAdvancedOpen(false);
+    setResetting(true);
+
+    try {
+      const response = await fetch(`/api/chatbots/${chatbot.id}/style`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(stylePayload(nextForm)),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        chatbot?: ChatbotRow;
+      };
+
+      if (!response.ok || !data.chatbot) {
+        setForm(previous);
+        setColorText(previous.theme.color);
+        setResetOpen(false);
+        setError(data.error || "Could not reset the style.");
+        return;
+      }
+
+      const next = data.chatbot;
+      onSaved(next);
+      setForm(toStyleForm(next));
+      setColorText(next.theme.color);
+      setResetOpen(false);
+      toastSuccess("Style reset to default.");
+    } catch {
+      setForm(previous);
+      setColorText(previous.theme.color);
+      setResetOpen(false);
+      setError("Network error. Please try again.");
+    } finally {
+      setResetting(false);
+    }
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -246,28 +322,7 @@ export function StylePanel({
 
     setSaving(true);
     try {
-      const payload: Record<string, unknown> = {
-        name,
-        theme: {
-          color: form.theme.color,
-          mode: form.theme.mode,
-          font: form.theme.font,
-          subtitle: form.theme.subtitle,
-          launcherPosition: form.theme.launcherPosition,
-          corners: form.theme.corners,
-          size: form.theme.size,
-          customCss: form.theme.customCss,
-        },
-      };
-      // omit = keep the saved image, null = remove, data URL = replace.
-      if (form.avatarUrl === "") payload.avatarUrl = null;
-      else if (form.avatarUrl.startsWith("data:")) {
-        payload.avatarUrl = form.avatarUrl;
-      }
-      if (form.launcherIconUrl === "") payload.launcherIconUrl = null;
-      else if (form.launcherIconUrl.startsWith("data:")) {
-        payload.launcherIconUrl = form.launcherIconUrl;
-      }
+      const payload = stylePayload(form);
 
       const response = await fetch(`/api/chatbots/${chatbot.id}/style`, {
         method: "PATCH",
@@ -300,11 +355,28 @@ export function StylePanel({
     form.launcherIconUrl || form.avatarUrl || "/fusionbot-logo.svg";
 
   return (
-    <form
-      onSubmit={submit}
-      className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_500px]"
-    >
-      <div className="min-w-0 space-y-5">
+    <form onSubmit={submit} className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
+        <div>
+          <p className="text-sm font-semibold text-zinc-900">Widget style</p>
+          <p className="text-xs text-zinc-500">
+            Changes update the live preview. Save to apply them to the live
+            widget.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setResetOpen(true)}
+          disabled={saving || resetting}
+          className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <IconRefresh />
+          Reset to default style
+        </button>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_500px]">
+        <div className="min-w-0 space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block">
             <span className={labelClass}>Bot name</span>
@@ -651,11 +723,12 @@ export function StylePanel({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-4">
           <button
             type="button"
-            onClick={resetToDefaults}
-            disabled={saving}
+            onClick={() => setResetOpen(true)}
+            disabled={saving || resetting}
             className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Reset to defaults
+            <IconRefresh />
+            Reset to default style
           </button>
           <button
             type="submit"
@@ -669,36 +742,11 @@ export function StylePanel({
       </div>
 
       <div className="h-fit min-w-0 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Live preview
-            </h2>
-            <p className="text-xs text-zinc-500">
-              Updates as you edit. Save to apply it to the live widget.
-            </p>
-          </div>
-          <div
-            role="group"
-            aria-label="Preview device"
-            className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5"
-          >
-            {(["desktop", "mobile"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => setDevice(option)}
-                aria-pressed={device === option}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold capitalize transition ${
-                  device === option
-                    ? "bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-200"
-                    : "text-zinc-600 hover:text-zinc-900"
-                }`}
-              >
-                {option}
-              </button>
-            ))}
-          </div>
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-900">Live preview</h2>
+          <p className="text-xs text-zinc-500">
+            Updates as you edit. Save to apply it to the live widget.
+          </p>
         </div>
 
         <div className="relative flex min-h-[560px] items-center justify-center rounded-2xl border border-zinc-200 bg-zinc-100 bg-[radial-gradient(#d4d4d8_1px,transparent_1px)] p-3 pb-20 [background-size:16px_16px]">
@@ -739,6 +787,51 @@ export function StylePanel({
           </div>
         </div>
       </div>
+      </div>
+
+      {resetOpen ? (
+        <Modal
+          onClose={() => {
+            if (!resetting) setResetOpen(false);
+          }}
+          labelledBy="reset-style-title"
+          widthClass="max-w-md"
+        >
+          <div className="p-5">
+            <h2
+              id="reset-style-title"
+              className="text-base font-semibold text-zinc-900"
+            >
+              Reset to default style?
+            </h2>
+            <p className="mt-2 text-sm text-zinc-600">
+              This resets all theme settings and removes your custom CSS
+            </p>
+            <p className="mt-1 text-sm text-zinc-500">
+              Your bot name and avatar are kept.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetOpen(false)}
+                disabled={resetting}
+                className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void resetToDefaults()}
+                disabled={resetting}
+                className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                <IconRefresh />
+                {resetting ? "Resetting…" : "Reset to default style"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
     </form>
   );
 }
