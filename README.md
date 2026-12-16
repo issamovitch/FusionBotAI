@@ -217,7 +217,7 @@ fill the form.
 | `POST /api/jvzoo/ipn` | JVZoo JVZIPN listener (Feature 2) |
 | `/dev/jvzoo` | Dev-only IPN simulator (404 in production) |
 | `/dashboard/chatbots` | Chatbots: admin sees all, agency sees its own. Create/edit in a modal |
-| `/dashboard/chatbots/[id]` | Chatbot settings: name, welcome message, logo, language/dialect, model, API key, system instructions, fallback, advanced |
+| `/dashboard/chatbots/[id]` | Chatbot settings: name, welcome message, language/dialect, model, API key, system instructions, fallback, advanced |
 | `/dashboard/chatbots/[id]/style` | Style tab: widget theme form, live preview, custom CSS |
 | `/dashboard/chatbots/[id]/contacts` | Visitors (contacts) of one chatbot: show, delete, refresh |
 | `/dashboard/chatbots/[id]/contacts/[contactId]` | Contact profile (name, email, phone, language, gender, notes, browser metadata) + its messages |
@@ -231,7 +231,7 @@ fill the form.
 | `/dashboard/bots` | Agency's bots: create from URL, retrain |
 | `GET/POST /api/chatbots` | List chatbots / create one |
 | `PATCH/DELETE /api/chatbots/[id]` | Edit a chatbot (short form or full settings) / delete it |
-| `PATCH /api/chatbots/[id]/style` | Save the Style tab: name, avatar, launcher icon, widget theme, custom CSS |
+| `PATCH /api/chatbots/[id]/style` | Save the Style tab: avatar, launcher icon, widget theme, custom CSS |
 | `GET /api/chatbots/[id]/contacts` | List a chatbot's visitor contacts |
 | `PATCH/DELETE /api/chatbots/[id]/contacts/[contactId]` | Edit name/email or delete a contact |
 | `GET/POST /api/bots` | List the agency's bots / create one + start the crawl |
@@ -693,9 +693,12 @@ preview of the real widget on the right. Everything is saved per bot.
   dropdown grouped Clean, Friendly, Elegant, Arabic + Latin, showing each font
   name in its own font. The widget only emits `@font-face` rules for the selected
   font, so it loads only that font from our server.
-- **Bot name, avatar and header subtitle** (e.g. `Online`,
-  `Replies in a few minutes`). Avatar uploads use the same data-URL storage as
-  Configurations.
+- **Avatar** — upload or remove. This is the only place to change the bot's
+  picture; the widget header, dashboard bot list, contact page, launcher fallback
+  and preview all read the single `Bot.avatarUrl` field.
+- **Bot name** — read-only text with an **Edit in Configurations** link; the
+  preview reads the name from the bot.
+- **Header subtitle** (e.g. `Online`, `Replies in a few minutes`).
 - **Launcher icon and position** — default icon, bot avatar (when no custom icon
   is set), or an uploaded image; bottom right or bottom left.
 - **Corner style** — rounded or square.

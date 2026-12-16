@@ -255,7 +255,11 @@ Theme fields:
   and Arabic + Latin, with each font name shown in its own font. The widget's theme stylesheet
   includes `@font-face` rules only for the selected font, so it loads only that font from our
   server.
-- **Bot name, avatar and header subtitle** (e.g. "Online", "Replies in a few minutes").
+- **Avatar:** upload or remove; this is the only place to change the bot's picture (single `Bot.avatarUrl`
+  field, used by the widget header, dashboard bot list, contact page and preview).
+- **Bot name:** read-only text with an **Edit in Configurations** link; the preview reads the name from
+  the bot.
+- **Header subtitle** (e.g. "Online", "Replies in a few minutes").
 - **Launcher icon** (default, bot avatar or uploaded image) and **position** (bottom right or
   bottom left).
 - **Corner style:** rounded or square.
@@ -263,7 +267,7 @@ Theme fields:
 - **Reset to default style** (visible at the top of the page and bottom of the form) opens a
   confirmation dialog (“This resets all theme settings and removes your custom CSS”), restores every
   style setting to its default, clears custom CSS, saves and updates the preview. Bot name and avatar
-  are kept. **Save** persists edits.
+  are kept (name is edited only in Configurations; avatar only here). **Save** persists edits.
 
 Live preview: the real `/chatbot/[publicId]?preview=1` page in an iframe, showing sample messages
 (bot text, visitor text, buttons, a card, and a playable audio message served from

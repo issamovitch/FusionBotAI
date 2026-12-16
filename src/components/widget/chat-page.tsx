@@ -175,7 +175,6 @@ export function ChatPage({
   const [theme, setTheme] = useState<WidgetTheme>(() =>
     normalizeWidgetTheme(initialTheme),
   );
-  const [previewName, setPreviewName] = useState<string | null>(null);
   const [previewAvatar, setPreviewAvatar] = useState<string | null | undefined>(
     undefined,
   );
@@ -215,7 +214,6 @@ export function ChatPage({
   const recordDiscardRef = useRef(false);
 
   const css = useMemo(() => widgetThemeCss(theme), [theme]);
-  const displayName = previewName ?? bot.name;
   const displayAvatar =
     previewAvatar !== undefined ? previewAvatar : bot.avatarUrl;
   const showRecord = preview || Boolean(bot.sttEnabled);
@@ -230,12 +228,10 @@ export function ChatPage({
       const data = event.data as {
         type?: unknown;
         theme?: unknown;
-        name?: unknown;
         avatarUrl?: unknown;
       } | null;
       if (!data || data.type !== "fusionbot:preview-theme") return;
       setTheme(normalizeWidgetTheme(data.theme));
-      if (typeof data.name === "string") setPreviewName(data.name);
       if (data.avatarUrl === null || typeof data.avatarUrl === "string") {
         setPreviewAvatar(data.avatarUrl as string | null);
       }
@@ -868,7 +864,7 @@ export function ChatPage({
           {avatar}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="fb-title truncate text-sm font-semibold">{displayName}</p>
+          <p className="fb-title truncate text-sm font-semibold">{bot.name}</p>
           <p className="fb-subtitle flex items-center gap-1.5 text-[11px]">
             <span className="fb-status h-1.5 w-1.5 rounded-full" />
             {theme.subtitle || "Online"}

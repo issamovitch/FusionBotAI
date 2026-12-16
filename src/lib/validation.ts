@@ -150,7 +150,6 @@ export const chatbotConfigSchema = z.object({
   temperature: z.coerce.number().min(0).max(2).default(0.4),
   maxOutputTokens: z.coerce.number().int().min(1).max(100_000).default(300),
   messageHistoryLength: z.coerce.number().int().min(0).max(100).default(20),
-  avatarUrl: dataUrl.optional().default(""),
 });
 
 /** Editing a visitor contact: profile fields are editable. */

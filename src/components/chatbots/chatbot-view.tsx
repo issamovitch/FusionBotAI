@@ -19,7 +19,6 @@ import {
   IconCode,
   IconSettings,
   IconShare,
-  IconUpload,
   IconX,
 } from "@/components/ui/icons";
 import type { ChatbotRow, ChatbotStatus } from "@/lib/chatbots";
@@ -570,7 +569,6 @@ type ConfigForm = {
   temperature: number;
   maxOutputTokens: number;
   messageHistoryLength: number;
-  avatarUrl: string;
 };
 
 const DEFAULT_INSTRUCTIONS = "<p>You are a helpful Assistant.</p>";
@@ -588,7 +586,6 @@ function toForm(chatbot: ChatbotRow): ConfigForm {
     temperature: chatbot.temperature,
     maxOutputTokens: chatbot.maxOutputTokens,
     messageHistoryLength: chatbot.messageHistoryLength,
-    avatarUrl: chatbot.avatarUrl ?? "",
   };
 }
 
@@ -602,7 +599,6 @@ function ConfigurationsPanel({
   const router = useRouter();
   const [form, setForm] = useState<ConfigForm>(() => toForm(chatbot));
   const [editorKey, setEditorKey] = useState(0);
-  const [logoName, setLogoName] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -622,38 +618,8 @@ function ConfigurationsPanel({
     setForm((current) => ({ ...current, [key]: value }));
   }
 
-  function onLogoChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    setError(null);
-    if (!file.type.startsWith("image/")) {
-      setError("Choose an image file (PNG, JPG, WEBP, GIF or SVG).");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setError("The logo must be smaller than 2 MB.");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? "");
-      if (!result.startsWith("data:image/")) {
-        setError("Could not read that image.");
-        return;
-      }
-      setLogoName(file.name);
-      update("avatarUrl", result);
-    };
-    reader.onerror = () => setError("Could not read that image.");
-    reader.readAsDataURL(file);
-  }
-
   function reset() {
     setForm(toForm(chatbot));
-    setLogoName(null);
     setError(null);
     setEditorKey((key) => key + 1);
   }
@@ -675,8 +641,6 @@ function ConfigurationsPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
-          // A saved logo comes back as a URL; only a fresh upload is a data URL.
-          avatarUrl: form.avatarUrl.startsWith("data:") ? form.avatarUrl : "",
           dialect: isArabic ? form.dialect : "",
           apiKey: form.apiKey,
         }),
@@ -693,7 +657,6 @@ function ConfigurationsPanel({
 
       onSaved(data.chatbot);
       setForm(toForm(data.chatbot));
-      setLogoName(null);
       toastSuccess("Chatbot settings saved.");
     } catch {
       setError("Network error. Please try again.");
@@ -751,7 +714,7 @@ function ConfigurationsPanel({
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2">
         <label className="block">
           <span className={labelClass}>Chatbot Name</span>
           <input
@@ -774,33 +737,6 @@ function ConfigurationsPanel({
             className={inputClass}
           />
         </label>
-
-        <div>
-          <span className={labelClass}>Chatbot Logo</span>
-          <div className="flex items-center gap-3">
-            {form.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={form.avatarUrl}
-                alt=""
-                className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-zinc-300"
-              />
-            ) : (
-              <RobotAvatar avatarUrl={null} />
-            )}
-            <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50">
-              <IconUpload />
-              <span className="block max-w-[180px] truncate">
-                {logoName ?? (form.avatarUrl ? "Change logo" : "Choose File")}
-              </span>              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                className="sr-only"
-                onChange={onLogoChange}
-              />
-            </label>
-          </div>
-        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

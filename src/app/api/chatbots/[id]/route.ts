@@ -145,7 +145,6 @@ export async function PATCH(request: Request, { params }: Params) {
         temperature: data.temperature,
         maxOutputTokens: data.maxOutputTokens,
         messageHistoryLength: data.messageHistoryLength,
-        ...(data.avatarUrl ? { avatarUrl: data.avatarUrl } : {}),
       },
       select: CHATBOT_SELECT,
     });

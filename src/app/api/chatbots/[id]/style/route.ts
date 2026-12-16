@@ -19,7 +19,7 @@ const IMAGE_DATA_URL =
 const MAX_AVATAR_LENGTH = 3_000_000;
 const MAX_LAUNCHER_ICON_LENGTH = 1_500_000;
 
-/** Saves the Style tab: identity, widget theme and custom CSS. */
+/** Saves the Style tab: avatar, launcher icon, widget theme and custom CSS. */
 export async function PATCH(request: Request, { params }: Params) {
   const auth = await apiUser("admin", "agency");
   if (auth.error) return auth.error;
@@ -38,10 +38,6 @@ export async function PATCH(request: Request, { params }: Params) {
     return jsonError("Invalid request", 400);
   }
   const record = body as Record<string, unknown>;
-
-  const name = typeof record.name === "string" ? record.name.trim() : "";
-  if (!name) return jsonError("Chatbot name is required.", 400);
-  if (name.length > 80) return jsonError("Chatbot name is too long.", 400);
 
   const themeInput =
     record.theme && typeof record.theme === "object" && !Array.isArray(record.theme)
@@ -100,7 +96,6 @@ export async function PATCH(request: Request, { params }: Params) {
   const chatbot = await db.bot.update({
     where: { id: botId },
     data: {
-      name,
       ...(avatarUrl !== undefined ? { avatarUrl } : {}),
       color: theme.color,
       themeMode: theme.mode,

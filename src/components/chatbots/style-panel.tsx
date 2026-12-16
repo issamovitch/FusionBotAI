@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { FontPicker } from "@/components/chatbots/font-picker";
@@ -46,7 +47,6 @@ const COLOR_PRESETS = [
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 type StyleForm = {
-  name: string;
   /** "" uses the default logo; a data URL is a fresh upload. */
   avatarUrl: string;
   /** "" uses the bot avatar (or default logo) on the launcher. */
@@ -56,7 +56,6 @@ type StyleForm = {
 
 function toStyleForm(chatbot: ChatbotRow): StyleForm {
   return {
-    name: chatbot.name,
     avatarUrl: chatbot.avatarUrl ?? "",
     launcherIconUrl: chatbot.theme.launcherIconUrl ?? "",
     theme: { ...chatbot.theme },
@@ -65,7 +64,6 @@ function toStyleForm(chatbot: ChatbotRow): StyleForm {
 
 function stylePayload(source: StyleForm): Record<string, unknown> {
   const payload: Record<string, unknown> = {
-    name: source.name.trim(),
     theme: {
       color: source.theme.color,
       mode: source.theme.mode,
@@ -183,12 +181,11 @@ export function StylePanel({
       {
         type: "fusionbot:preview-theme",
         theme: previewTheme,
-        name: form.name,
         avatarUrl: form.avatarUrl || null,
       },
       window.location.origin,
     );
-  }, [previewReady, previewSync, previewTheme, form.name, form.avatarUrl]);
+  }, [previewReady, previewSync, previewTheme, form.avatarUrl]);
 
   function updateTheme(patch: Partial<WidgetTheme>) {
     setForm((current) => ({
@@ -259,7 +256,6 @@ export function StylePanel({
     const nextForm: StyleForm = {
       ...form,
       // Name and avatar are identity, not style: keep both.
-      name: form.name.trim() || chatbot.name,
       launcherIconUrl: "",
       theme: { ...DEFAULT_WIDGET_THEME },
     };
@@ -309,11 +305,6 @@ export function StylePanel({
     event.preventDefault();
     setError(null);
 
-    const name = form.name.trim();
-    if (!name) {
-      setError("Chatbot name is required.");
-      return;
-    }
     if (cssOver) {
       setError("Custom CSS must be 20 KB or smaller.");
       setAdvancedOpen(true);
@@ -378,22 +369,18 @@ export function StylePanel({
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_460px] 2xl:grid-cols-[minmax(0,1fr)_500px]">
         <div className="min-w-0 space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
+          <div>
             <span className={labelClass}>Bot name</span>
-            <input
-              type="text"
-              value={form.name}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  name: event.target.value,
-                }))
-              }
-              required
-              maxLength={80}
-              className={inputClass}
-            />
-          </label>
+            <div className="flex min-h-[42px] flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-900">
+              <span className="font-medium">{chatbot.name}</span>
+              <Link
+                href={`/dashboard/chatbots/${chatbot.id}`}
+                className="text-xs font-semibold text-brand-600 no-underline hover:text-brand-700 hover:underline"
+              >
+                Edit in Configurations
+              </Link>
+            </div>
+          </div>
 
           <label className="block">
             <span className={labelClass}>Header subtitle</span>
