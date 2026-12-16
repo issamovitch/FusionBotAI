@@ -143,11 +143,14 @@ export function FlowMessage({
   payload,
   accent = "#6366f1",
   onAction,
+  autoPlayAudio = false,
 }: {
   text: string;
   payload?: MessagePayload | null;
   accent?: string;
   onAction?: (button: PayloadButton) => void;
+  /** Only the newest TTS reply should autoplay (widget live arrival). */
+  autoPlayAudio?: boolean;
 }) {
   const parsed = payload ?? null;
   const interactive = Boolean(onAction);
@@ -155,6 +158,26 @@ export function FlowMessage({
   if (!parsed || parsed.kind === "text") {
     return (
       <p className="whitespace-pre-wrap break-words">{parsed?.text || text}</p>
+    );
+  }
+
+  if (parsed.kind === "voice") {
+    const audio = safeMediaUrl(parsed.url);
+    return (
+      <div className="space-y-1.5">
+        <p className="whitespace-pre-wrap break-words">{parsed.text || text}</p>
+        {audio ? (
+          <audio
+            src={audio}
+            controls
+            preload="metadata"
+            autoPlay={autoPlayAudio}
+            className="w-full"
+          />
+        ) : (
+          <p className="text-[11px] text-zinc-500">The audio is unavailable.</p>
+        )}
+      </div>
     );
   }
 

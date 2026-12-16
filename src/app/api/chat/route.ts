@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
@@ -5,10 +6,18 @@ import { describeAiFailure, resolveBotAi } from "@/lib/ai/bot";
 import { FREE_REPLY_MAX_OUTPUT_TOKENS } from "@/lib/ai/free-usage";
 import { currentFreeUsage, recordBotFreeReply } from "@/lib/ai/usage";
 import { sendAiKeyFailureEmail } from "@/lib/email";
+import { transcribeSpeech } from "@/lib/elevenlabs";
 import { runTypedMessage } from "@/lib/flows/chat-runtime";
 import type { ChatTurnMessage } from "@/lib/flows/chat-runtime";
 import { persistFlowMessages } from "@/lib/flows/messages";
-import { textPayload } from "@/lib/flows/message-payload";
+import { mediaPayload, textPayload } from "@/lib/flows/message-payload";
+import {
+  saveUpload,
+  UploadError,
+  type SavedUpload,
+} from "@/lib/flows/uploads";
+import { buildVoiceReplyPayload } from "@/lib/flows/voice-reply";
+import { decryptSecret } from "@/lib/secrets";
 import {
   broadcastContactsChanged,
   broadcastConversationDeleted,
@@ -48,6 +57,8 @@ const UNAVAILABLE_MESSAGE =
   "I'm temporarily unavailable due to high demand. Please try again later.";
 const FAILED_MESSAGE =
   "Sorry, I couldn't answer that just now. Please try again.";
+const FAILED_AUDIO_MESSAGE =
+  "Couldn't understand the audio, please try again or type.";
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: CORS_HEADERS });
@@ -119,20 +130,49 @@ export async function GET(request: Request) {
  * start flow, AI trigger (with parameter collection) or a normal AI answer.
  */
 export async function POST(request: Request) {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return json({ error: "Invalid request" }, 400);
-  }
-
-  const payload = (body ?? {}) as {
+  const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
+  const isMultipart = contentType.startsWith("multipart/form-data");
+  let payload: {
     botId?: unknown;
     visitorId?: unknown;
     message?: unknown;
     channel?: unknown;
     clientId?: unknown;
   };
+  let voiceFile: File | null = null;
+
+  if (isMultipart) {
+    let form: FormData;
+    try {
+      form = await request.formData();
+    } catch {
+      return json({ error: "Invalid request" }, 400);
+    }
+    const field = (name: string) => {
+      const entry = form.get(name);
+      return typeof entry === "string" ? entry : undefined;
+    };
+    payload = {
+      botId: field("botId"),
+      visitorId: field("visitorId"),
+      channel: field("channel"),
+      clientId: field("clientId"),
+      message: "",
+    };
+    const audio = form.get("audio");
+    if (!audio || typeof audio === "string") {
+      return json({ error: "Record a voice message first." }, 400);
+    }
+    voiceFile = audio;
+  } else {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "Invalid request" }, 400);
+    }
+    payload = (body ?? {}) as typeof payload;
+  }
 
   const botKey = typeof payload.botId === "string" ? payload.botId.trim() : "";
   const visitorId =
@@ -151,8 +191,10 @@ export async function POST(request: Request) {
   if (!VISITOR_ID_PATTERN.test(visitorId)) {
     return json({ error: "Missing visitor id." }, 400);
   }
-  if (!message) return json({ error: "Write a message first." }, 400);
-  if (message.length > 4000) {
+  if (!voiceFile && !message) {
+    return json({ error: "Write a message first." }, 400);
+  }
+  if (!voiceFile && message.length > 4000) {
     return json({ error: "That message is too long (4000 characters max)." }, 400);
   }
 
@@ -173,10 +215,17 @@ export async function POST(request: Request) {
       apiKeyProvider: true,
       lastAiError: true,
       lastAiErrorAt: true,
+      elevenlabsApiKey: true,
+      elevenlabsVoiceId: true,
+      elevenlabsTtsEnabled: true,
+      elevenlabsSttEnabled: true,
       agency: { select: { email: true } },
     },
   });
   if (!bot) return json({ error: "Chatbot not found." }, 404);
+  if (voiceFile && !bot.elevenlabsSttEnabled) {
+    return json({ error: "Voice messages are not enabled." }, 400);
+  }
 
   const botId = bot.id;
   const botName = bot.name;
@@ -235,6 +284,67 @@ export async function POST(request: Request) {
       : null;
   const freeLimitReached = Boolean(freeUsage?.limitReached);
 
+  let savedAudio: SavedUpload | null = null;
+  let transcript = "";
+  let transcriptionFailed = false;
+
+  if (voiceFile) {
+    try {
+      savedAudio = await saveUpload(bot.id, "audio", voiceFile);
+    } catch (error) {
+      if (error instanceof UploadError) {
+        return json({ error: error.message }, error.status);
+      }
+      console.error(
+        "[chat] Voice upload failed:",
+        error instanceof Error ? error.message : "unknown error",
+      );
+      return json(
+        { error: "The voice message could not be saved. Please try again." },
+        500,
+      );
+    }
+
+    let elevenKey: string | null = null;
+    if (bot.elevenlabsApiKey) {
+      try {
+        elevenKey = decryptSecret(bot.elevenlabsApiKey);
+      } catch (error) {
+        console.error(
+          "[elevenlabs] Could not decrypt key for STT:",
+          error instanceof Error ? error.message : "unknown error",
+        );
+      }
+    }
+    if (!elevenKey) {
+      transcriptionFailed = true;
+    } else {
+      try {
+        const text = await transcribeSpeech(
+          elevenKey,
+          voiceFile,
+          voiceFile.name || "voice.webm",
+        );
+        if (!text) throw new Error("ElevenLabs returned an empty transcript.");
+        transcript = text;
+      } catch (error) {
+        transcriptionFailed = true;
+        console.error(
+          "[elevenlabs] STT failed:",
+          error instanceof Error
+            ? error.message.slice(0, 300)
+            : "unknown error",
+        );
+      }
+    }
+  }
+
+  const storedUserText = voiceFile ? transcript : message;
+  const userPayload =
+    voiceFile && savedAudio
+      ? mediaPayload("audio", savedAudio.url, "", savedAudio.name)
+      : undefined;
+
   const ip = clientIp(request);
   const userAgent = clientUserAgent(request);
   const country = clientCountry(request);
@@ -274,7 +384,10 @@ export async function POST(request: Request) {
       botId: bot.id,
       channel,
       role: "user",
-      content: message,
+      content: storedUserText,
+      ...(userPayload
+        ? { payload: userPayload as unknown as Prisma.InputJsonValue }
+        : {}),
     },
     select: { id: true, createdAt: true },
   });
@@ -282,11 +395,12 @@ export async function POST(request: Request) {
   const userEvent: RealtimeMessage = {
     id: userMessage.id,
     role: "user",
-    content: message,
+    content: storedUserText,
     senderName: null,
     createdAt: userMessage.createdAt.toISOString(),
     tokensIn: 0,
     tokensOut: 0,
+    ...(userPayload ? { payload: userPayload } : {}),
     ...(clientId ? { clientId } : {}),
   };
 
@@ -302,6 +416,25 @@ export async function POST(request: Request) {
       handoff: true,
       contactId: contact.id,
       messages: [userEvent],
+    });
+  }
+
+  if (voiceFile && transcriptionFailed) {
+    const failureEvents = await persistFlowMessages({
+      botId,
+      contactId: contact.id,
+      channel,
+      messages: [
+        {
+          text: FAILED_AUDIO_MESSAGE,
+          payload: textPayload(FAILED_AUDIO_MESSAGE),
+        },
+      ],
+    });
+    return json({
+      reply: FAILED_AUDIO_MESSAGE,
+      contactId: contact.id,
+      messages: [userEvent, ...failureEvents],
     });
   }
 
@@ -397,7 +530,7 @@ export async function POST(request: Request) {
     Boolean(turn.trace.trigger) &&
     !turn.trace.error;
 
-  const outgoing: ChatTurnMessage[] =
+  let outgoing: ChatTurnMessage[] =
     turn.messages.length > 0
       ? turn.messages
       : silent
@@ -409,6 +542,27 @@ export async function POST(request: Request) {
               payload: textPayload(botFallback),
             },
           ];
+
+  // Voice replies only apply to normal AI text answers, never flows, flow AI
+  // nodes, buttons, system messages or handoff replies.
+  if (
+    turn.normalAiReply &&
+    outgoing.length === 1 &&
+    outgoing[0].payload.kind === "text"
+  ) {
+    const voicedPayload = await buildVoiceReplyPayload({
+      bot: {
+        id: bot.id,
+        elevenlabsApiKey: bot.elevenlabsApiKey,
+        elevenlabsVoiceId: bot.elevenlabsVoiceId,
+        elevenlabsTtsEnabled: bot.elevenlabsTtsEnabled,
+      },
+      text: outgoing[0].text,
+      fallbackPayload: outgoing[0].payload,
+      logPrefix: "chat",
+    });
+    outgoing = [{ ...outgoing[0], payload: voicedPayload }];
+  }
 
   const events = await persistFlowMessages({
     botId,

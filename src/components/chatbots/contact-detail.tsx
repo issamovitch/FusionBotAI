@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ShareDialog } from "@/components/chatbots/share-dialog";
 import { FlowMessage } from "@/components/flows/flow-message";
 import { aiModelLabel } from "@/lib/ai/models";
+import { safeMediaUrl } from "@/lib/flows/media";
 import type { MessagePayload } from "@/lib/flows/message-payload";
 import {
   IconArrowLeft,
@@ -801,9 +802,25 @@ export function ContactDetail({
                   style={fromUser ? { backgroundColor: accent } : undefined}
                 >
                   {fromUser ? (
-                    <p className="whitespace-pre-wrap break-words">
-                      {message.content}
-                    </p>
+                    message.payload?.kind === "audio" ? (
+                      <div className="space-y-1.5">
+                        {safeMediaUrl(message.payload.url) ? (
+                          <audio
+                            src={safeMediaUrl(message.payload.url) ?? undefined}
+                            controls
+                            preload="metadata"
+                            className="w-full max-w-[240px]"
+                          />
+                        ) : null}
+                        <p className="whitespace-pre-wrap break-words">
+                          {message.content || "No transcript available."}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="whitespace-pre-wrap break-words">
+                        {message.content}
+                      </p>
+                    )
                   ) : (
                     <FlowMessage
                       text={message.content}

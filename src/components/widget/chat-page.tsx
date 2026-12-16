@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { FlowMessage } from "@/components/flows/flow-message";
 import { IconTrash } from "@/components/ui/icons";
 import { DEFAULT_FLOW_MESSAGE_DELAY_MS } from "@/lib/flows/delays";
-import type {
-  MessagePayload,
-  PayloadButton,
+import { safeMediaUrl } from "@/lib/flows/media";
+import {
+  mediaPayload,
+  type MessagePayload,
+  type PayloadButton,
 } from "@/lib/flows/message-payload";
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { useRealtime } from "@/lib/realtime/use-realtime";
@@ -19,7 +21,33 @@ export type PublicChatbot = {
   welcomeMessage: string;
   color: string;
   language: string;
+  sttEnabled?: boolean;
 };
+
+const MAX_RECORDING_SECONDS = 30;
+
+function formatRecordTime(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(safe / 60);
+  return `${minutes}:${String(safe % 60).padStart(2, "0")}`;
+}
+
+function voiceFileFromBlob(blob: Blob): File {
+  const mime = (blob.type || "").split(";")[0].trim().toLowerCase();
+  if (mime === "audio/mp4" || mime === "audio/m4a" || mime === "audio/x-m4a") {
+    return new File([blob], "voice.m4a", { type: "audio/mp4" });
+  }
+  if (mime === "audio/ogg") {
+    return new File([blob], "voice.ogg", { type: "audio/ogg" });
+  }
+  if (mime === "audio/wav" || mime === "audio/x-wav") {
+    return new File([blob], "voice.wav", { type: "audio/wav" });
+  }
+  if (mime === "audio/mpeg" || mime === "audio/mp3") {
+    return new File([blob], "voice.mp3", { type: "audio/mpeg" });
+  }
+  return new File([blob], "voice.webm", { type: "audio/webm" });
+}
 
 type Message = {
   key: string;
@@ -96,6 +124,10 @@ export function ChatPage({
   const [handedOff, setHandedOff] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [autoplayAudioId, setAutoplayAudioId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -104,6 +136,11 @@ export function ChatPage({
   /** A POST turn owns the reveal order until all its messages are shown. */
   const turnActiveRef = useRef(false);
   const realtimeBufferRef = useRef<RealtimeMessage[]>([]);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordStreamRef = useRef<MediaStream | null>(null);
+  const recordTimerRef = useRef<number | null>(null);
+  const recordDiscardRef = useRef(false);
 
   const accent = bot.color || "#6366f1";
 
@@ -114,6 +151,30 @@ export function ChatPage({
     refocusRef.current = false;
     inputRef.current?.focus();
   }, [sending]);
+
+  useEffect(
+    () => () => {
+      if (recordTimerRef.current !== null) {
+        window.clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+      const recorder = recorderRef.current;
+      if (recorder) {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        if (recorder.state !== "inactive") {
+          try {
+            recorder.stop();
+          } catch {
+            /* already stopped */
+          }
+        }
+      }
+      recordStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recordStreamRef.current = null;
+    },
+    [],
+  );
 
   // Load the visitor's previous messages so a reload keeps the thread.
   useEffect(() => {
@@ -170,6 +231,13 @@ export function ChatPage({
   }, [publicId, visitor]);
 
   function applyIncoming(message: RealtimeMessage) {
+    if (
+      message.role !== "user" &&
+      message.payload?.kind === "voice" &&
+      message.id
+    ) {
+      setAutoplayAudioId(message.id);
+    }
     setMessages((current) => {
       const index = current.findIndex(
         (entry) =>
@@ -270,6 +338,199 @@ export function ChatPage({
         if (showTyping) setTyping(false);
       }
       applyIncoming(message);
+    }
+  }
+
+  function clearRecordTimer() {
+    if (recordTimerRef.current !== null) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+  }
+
+  function cleanupRecordStream() {
+    recordStreamRef.current?.getTracks().forEach((track) => track.stop());
+    recordStreamRef.current = null;
+  }
+
+  function stopRecording(discard = false) {
+    clearRecordTimer();
+    const recorder = recorderRef.current;
+    recordDiscardRef.current = discard;
+    if (recorder && recorder.state !== "inactive") {
+      try {
+        recorder.stop();
+      } catch {
+        cleanupRecordStream();
+        recorderRef.current = null;
+        setRecording(false);
+        setRecordSeconds(0);
+      }
+      return;
+    }
+    cleanupRecordStream();
+    recorderRef.current = null;
+    setRecording(false);
+    setRecordSeconds(0);
+  }
+
+  async function startRecording() {
+    if (sending || recording) return;
+    setVoiceError(null);
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setVoiceError("Voice recording is not supported in this browser.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordStreamRef.current = stream;
+      const preferred = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+        "audio/ogg",
+      ];
+      const mimeType =
+        preferred.find((type) =>
+          typeof MediaRecorder.isTypeSupported === "function"
+            ? MediaRecorder.isTypeSupported(type)
+            : false,
+        ) ?? "";
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      recordChunksRef.current = [];
+      recordDiscardRef.current = false;
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          recordChunksRef.current.push(event.data);
+        }
+      };
+      recorder.onstop = () => {
+        const chunks = recordChunksRef.current;
+        recordChunksRef.current = [];
+        const discard = recordDiscardRef.current;
+        recordDiscardRef.current = false;
+        clearRecordTimer();
+        cleanupRecordStream();
+        recorderRef.current = null;
+        setRecording(false);
+        setRecordSeconds(0);
+        if (discard) return;
+
+        const blob = new Blob(chunks, {
+          type: recorder.mimeType || mimeType || "audio/webm",
+        });
+        if (blob.size <= 0) {
+          setVoiceError("No audio was recorded. Please try again.");
+          return;
+        }
+        void sendVoice(blob);
+      };
+
+      recorder.start(250);
+      setRecording(true);
+      setRecordSeconds(0);
+      let ticks = 0;
+      recordTimerRef.current = window.setInterval(() => {
+        ticks += 1;
+        const elapsedSeconds = (ticks * 250) / 1000;
+        setRecordSeconds(
+          Math.min(MAX_RECORDING_SECONDS, Math.floor(elapsedSeconds)),
+        );
+        if (elapsedSeconds >= MAX_RECORDING_SECONDS) {
+          stopRecording(false);
+        }
+      }, 250);
+    } catch {
+      cleanupRecordStream();
+      recorderRef.current = null;
+      setRecording(false);
+      setRecordSeconds(0);
+      setVoiceError("Microphone permission was denied or unavailable.");
+    }
+  }
+
+  async function sendVoice(blob: Blob) {
+    if (!visitor || sending) return;
+    const clientId = newId();
+    const localUrl = URL.createObjectURL(blob);
+    const localFile = voiceFileFromBlob(blob);
+    setVoiceError(null);
+    setMessages((current) => [
+      ...current,
+      {
+        key: `local:${clientId}`,
+        text: "",
+        from: "user",
+        payload: mediaPayload("audio", localUrl, "", localFile.name),
+      },
+    ]);
+    refocusRef.current = true;
+    beginTurn();
+    let shouldRevokeLocalUrl = false;
+
+    try {
+      const form = new FormData();
+      form.append("botId", publicId);
+      form.append("visitorId", visitor);
+      form.append("channel", "web");
+      form.append("clientId", clientId);
+      form.append("audio", localFile);
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        body: form,
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        reply?: string;
+        error?: string;
+        contactId?: string;
+        handoff?: boolean;
+        silent?: boolean;
+        messages?: RealtimeMessage[];
+      };
+
+      const echoed = data.messages ?? [];
+      const replaced = echoed.some((message) => message.clientId === clientId);
+      if (data.contactId) setContactId(data.contactId);
+      if (data.handoff) setHandedOff(true);
+
+      if (!response.ok && !replaced) {
+        setMessages((current) =>
+          current.filter((entry) => entry.key !== `local:${clientId}`),
+        );
+        shouldRevokeLocalUrl = true;
+        addMessage(
+          data.error || "Couldn't understand the audio, please try again or type.",
+          "bot",
+        );
+        return;
+      }
+
+      await revealTurn(echoed);
+      if (replaced) shouldRevokeLocalUrl = true;
+
+      if (data.handoff) {
+        // A human now owns this conversation; no bot reply is expected.
+      } else if (!response.ok) {
+        addMessage(
+          data.error || "Sorry, something went wrong. Please try again.",
+          "bot",
+        );
+      }
+    } catch {
+      addMessage("I can't reach the server right now. Please try again.", "bot");
+    } finally {
+      if (shouldRevokeLocalUrl) URL.revokeObjectURL(localUrl);
+      endTurn();
     }
   }
 
@@ -375,6 +636,7 @@ export function ChatPage({
 
   function send(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (recording) return;
     void sendText(draft);
   }
 
@@ -529,7 +791,15 @@ export function ChatPage({
         className="scroll-auto flex-1 overflow-y-auto bg-zinc-50 px-4 py-4 [overflow-anchor:none]"
       >
         <div ref={contentRef} className="space-y-2.5">
-        {messages.map((message) => (
+        {messages.map((message) => {
+          const rawUserAudioUrl =
+            message.from === "user" && message.payload?.kind === "audio"
+              ? message.payload.url
+              : "";
+          const userAudioUrl = rawUserAudioUrl.startsWith("blob:")
+            ? rawUserAudioUrl
+            : safeMediaUrl(rawUserAudioUrl);
+          return (
           <div
             key={message.key}
             className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
@@ -547,14 +817,23 @@ export function ChatPage({
                   text={message.text}
                   payload={message.payload}
                   accent={accent}
+                  autoPlayAudio={message.key === autoplayAudioId}
                   onAction={(button) => void runButton(button)}
+                />
+              ) : userAudioUrl ? (
+                <audio
+                  src={userAudioUrl}
+                  controls
+                  preload="metadata"
+                  className="w-full max-w-[240px]"
                 />
               ) : (
                 message.text
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
 
         {typing && (
           <div className="flex w-16 items-center justify-center gap-1 rounded-2xl rounded-bl-md border border-zinc-200 bg-white px-3.5 py-3">
@@ -575,22 +854,101 @@ export function ChatPage({
         </p>
       ) : null}
 
+      {bot.sttEnabled && (recording || voiceError) ? (
+        <div
+          role={voiceError && !recording ? "alert" : "status"}
+          className={`flex shrink-0 items-center justify-center gap-2 border-t px-4 py-1.5 text-[11px] ${
+            recording
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-amber-200 bg-amber-50 text-amber-800"
+          }`}
+        >
+          {recording ? (
+            <>
+              <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+              <span className="font-semibold">
+                Recording {formatRecordTime(recordSeconds)} / 0:30
+              </span>
+              <span className="text-red-500">Tap stop to send</span>
+            </>
+          ) : (
+            voiceError
+          )}
+        </div>
+      ) : null}
+
       <form
         onSubmit={send}
-        className="flex shrink-0 items-center gap-2 border-t border-zinc-200 bg-white p-2.5"
+        className={`flex shrink-0 items-center gap-2 bg-white p-2.5 ${
+          bot.sttEnabled && (recording || voiceError)
+            ? ""
+            : "border-t border-zinc-200"
+        }`}
       >
         <input
           ref={inputRef}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Type your message…"
+          placeholder={
+            recording ? "Recording voice message…" : "Type your message…"
+          }
           aria-label="Message"
-          className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:outline-none focus:ring-0"
+          disabled={recording}
+          className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 focus:outline-none focus:ring-0 disabled:bg-zinc-50"
         />
+        {bot.sttEnabled ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (recording) {
+                stopRecording(false);
+              } else {
+                void startRecording();
+              }
+            }}
+            disabled={sending && !recording}
+            aria-label={
+              recording ? "Stop recording and send" : "Record voice message"
+            }
+            title={recording ? "Stop and send" : "Record voice message"}
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-60 ${
+              recording
+                ? "border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
+                : "border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-50"
+            }`}
+          >
+            {recording ? (
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            ) : (
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7" />
+              </svg>
+            )}
+          </button>
+        ) : null}
         <button
           type="submit"
           aria-label="Send message"
-          disabled={sending || !draft.trim()}
+          disabled={sending || recording || !draft.trim()}
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
           style={{ backgroundColor: accent }}
         >

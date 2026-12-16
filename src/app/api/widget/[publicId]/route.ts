@@ -29,6 +29,8 @@ export async function GET(_request: Request, { params }: Params) {
       welcomeMessage: true,
       color: true,
       language: true,
+      elevenlabsSttEnabled: true,
+      elevenlabsApiKey: true,
     },
   });
 
@@ -39,10 +41,12 @@ export async function GET(_request: Request, { params }: Params) {
     );
   }
 
+  const { elevenlabsApiKey, elevenlabsSttEnabled, ...publicBot } = bot;
   return NextResponse.json(
     {
       bot: {
-        ...bot,
+        ...publicBot,
+        sttEnabled: Boolean(elevenlabsSttEnabled && elevenlabsApiKey),
         avatarUrl: bot.avatarUrl ? `/api/widget/${publicId}/logo` : null,
       },
     },

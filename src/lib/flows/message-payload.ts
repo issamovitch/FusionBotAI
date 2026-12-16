@@ -79,6 +79,12 @@ const audioPayloadSchema = z.object({
   ...mediaFields,
   kind: z.literal("audio"),
 });
+const voicePayloadSchema = z.object({
+  v: z.literal(1),
+  kind: z.literal("voice"),
+  text: z.string(),
+  url: z.string(),
+});
 const filePayloadSchema = z.object({
   ...mediaFields,
   kind: z.literal("file"),
@@ -143,6 +149,7 @@ const messagePayloadSchema = z.discriminatedUnion("kind", [
   gifPayloadSchema,
   videoPayloadSchema,
   audioPayloadSchema,
+  voicePayloadSchema,
   filePayloadSchema,
   linkPayloadSchema,
   cardPayloadSchema,
@@ -198,6 +205,10 @@ export function mediaPayload(
   fileName = "",
 ): MessagePayload {
   return { v: 1, kind, url, caption, fileName };
+}
+
+export function voicePayload(text: string, url: string): MessagePayload {
+  return { v: 1, kind: "voice", text, url };
 }
 
 export function linkPayload(input: {
@@ -278,6 +289,7 @@ export function payloadText(payload: MessagePayload): string {
     case "text":
     case "buttons":
     case "quick_replies":
+    case "voice":
       return payload.text;
     case "image":
     case "gif":

@@ -128,6 +128,11 @@ model Bot {
   /// Stripe webhook endpoint id and encrypted signing secret for this bot.
   stripeWebhookId      String?
   stripeWebhookSecret  String?
+  /// ElevenLabs voice integration (API key encrypted, voice selection, TTS/STT switches).
+  elevenlabsApiKey     String?
+  elevenlabsVoiceId    String?
+  elevenlabsTtsEnabled Boolean @default(false)
+  elevenlabsSttEnabled Boolean @default(false)
   lastAiError          String?
   lastAiErrorAt        DateTime?
   instructions         String?

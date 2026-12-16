@@ -251,6 +251,39 @@ export async function saveUpload(
   };
 }
 
+/** Stores generated audio (e.g. an ElevenLabs TTS reply) under the bot's uploads. */
+export async function saveGeneratedAudio(
+  botId: string,
+  bytes: Uint8Array,
+  mime = "audio/mpeg",
+): Promise<SavedUpload> {
+  if (!bytes.byteLength) {
+    throw new UploadError("The generated audio was empty.");
+  }
+  const limit = maxUploadBytes();
+  if (bytes.byteLength > limit) {
+    throw new UploadError("The generated audio is too large.", 413);
+  }
+  const normalizedMime = mime.split(";")[0].trim().toLowerCase();
+  const extension =
+    normalizedMime === "audio/mp3" || normalizedMime === "audio/mpeg"
+      ? "mp3"
+      : MIME_EXTENSION[normalizedMime] || "mp3";
+  if (!["mp3", "wav", "ogg", "m4a", "webm"].includes(extension)) {
+    throw new UploadError("Unsupported generated audio type.");
+  }
+  const fileName = `${randomUUID()}.${extension}`;
+  const directory = path.join(process.cwd(), "public", "uploads", botId);
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, fileName), bytes, { flag: "wx" });
+  return {
+    url: `/uploads/${botId}/${fileName}`,
+    name: `voice-reply.${extension}`,
+    size: bytes.byteLength,
+    mime: normalizedMime || "audio/mpeg",
+  };
+}
+
 type FileReference = {
   displayName: string;
   flows: Set<string>;

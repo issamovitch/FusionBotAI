@@ -526,6 +526,27 @@ from a bot's **Flows** and **Variables** tabs.
   cancelled, run flow** once with `{payment_status}` = `cancelled`. Both result
   pages show a short message and offer to close/return to the chat.
 
+### Voice (ElevenLabs)
+
+- Connections has a per-bot **ElevenLabs** section. The API key is validated on save, stored
+  encrypted with `ENCRYPTION_KEY`, shown masked and never sent to the browser. The voice dropdown
+  lists `GET /v1/voices` server-side (premade + account voices) sorted by name; **Test** plays the
+  selected voice's `preview_url` directly without generating audio. Two switches control **Voice
+  replies (TTS)** and **Voice messages (STT)**.
+- **STT:** when enabled, the widget shows a record button next to send with a visible timer and
+  30-second automatic stop. Recordings are saved as uploads under `public/uploads/<botId>/`,
+  transcribed with ElevenLabs Scribe, and the transcript goes through the same pipeline as a typed
+  message. The widget shows the audio player for that message; the contact page shows the player
+  plus the transcript. Failed transcription replies exactly “Couldn't understand the audio, please
+  try again or type.” without calling the AI. The free limit is unchanged (only the AI reply counts).
+- **TTS:** only normal AI text replies are converted. Flow nodes, AI node output, structured data,
+  button labels, system messages and human handoff replies are never converted. Audio is generated
+  once with the selected voice, saved under the bot's uploads and attached to the message so reloads
+  reuse the saved file. The widget shows text plus audio player; only the newest audio autoplays on
+  arrival, and blocked autoplay just leaves the player. The contact page shows text plus player.
+  TTS failure logs the error and sends the text alone.
+- Every ElevenLabs call uses the bot's own key only; there is no platform ElevenLabs key.
+
 ### Media, uploads and link previews
 
 - Media nodes accept an http(s) URL or an uploaded file. GIF nodes use the
@@ -632,7 +653,12 @@ from a bot's **Flows** and **Variables** tabs.
     checkout; public flow sends a pay button and confirmed payment/cancellation
     messages appear live in the widget and contact page with the payment flow
     variables.
-11. **Limits**: run an A → B → A button chain; it stops after 5 runs and logs
+11. **Voice**: connect an ElevenLabs key in Connections, pick a voice and play
+    its Test preview; enable TTS and check a normal AI text reply gets text + audio
+    (flow nodes stay text-only); enable STT, record up to 30s in the widget and
+    confirm the audio + transcript appear in the widget/contact page and follow
+    the normal chat pipeline.
+12. **Limits**: run an A → B → A button chain; it stops after 5 runs and logs
     the chain limit.
 
 ---
@@ -685,6 +711,7 @@ src/
     db.ts              # Prisma singleton (server-only)
     email.ts           # SMTP + dev console fallback
     flows/             # engine, validation, content/logic/action configs, uploads, Stripe node glue
+    elevenlabs.ts      # per-bot ElevenLabs voices, TTS synthesis and STT (Scribe) calls
     stripe.ts          # per-bot Stripe key, EUR prices, Checkout Sessions, webhook endpoints + signature verification
     jvzoo.ts           # cverify, event key, product → plan mapping
     password.ts        # bcrypt
@@ -717,7 +744,8 @@ The Flows foundation was restored in `20261213203000_flows_foundation` and
 `ContactAttribute`/`ContactAttributeValue`, `BotVariable`, `LinkPreview`,
 `Message.payload`, `Contact.tags`, `Contact.handoffAt`, `Flow.entryKey`,
 `Bot.stripeSecretKey`, `Bot.stripeWebhookId`, `Bot.stripeWebhookSecret`,
-`StripeCheckoutSession` and `StripeWebhookEvent`. `StripeCheckoutSession` maps
+`Bot.elevenlabsApiKey`, `Bot.elevenlabsVoiceId`, `Bot.elevenlabsTtsEnabled`,
+`Bot.elevenlabsSttEnabled`, `StripeCheckoutSession` and `StripeWebhookEvent`. `StripeCheckoutSession` maps
 a Checkout Session id to its bot/contact/node for `/pay/cancel` verification;
 `StripeWebhookEvent` stores handled Stripe event ids for idempotency. A flow has
 no `FlowDraft` row when its draft equals live. There are deliberately **no flow

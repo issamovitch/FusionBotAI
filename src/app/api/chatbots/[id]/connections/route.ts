@@ -4,6 +4,10 @@ import { appUrlIsHttps } from "@/lib/app-url";
 import { apiUser, jsonError } from "@/lib/auth-guard";
 import { findOwnedBot } from "@/lib/chatbots";
 import { db } from "@/lib/db";
+import {
+  ElevenLabsError,
+  validateElevenLabsKey,
+} from "@/lib/elevenlabs";
 import { decryptSecret, encryptSecret, maskSecret } from "@/lib/secrets";
 import {
   createStripeWebhookEndpoint,
@@ -37,6 +41,26 @@ async function stripeState(botId: string) {
   };
 }
 
+async function elevenLabsState(botId: string) {
+  const row = await db.bot.findUnique({
+    where: { id: botId },
+    select: {
+      elevenlabsApiKey: true,
+      elevenlabsVoiceId: true,
+      elevenlabsTtsEnabled: true,
+      elevenlabsSttEnabled: true,
+    },
+  });
+  const masked = maskSecret(row?.elevenlabsApiKey ?? null);
+  return {
+    connected: Boolean(masked),
+    masked,
+    voiceId: row?.elevenlabsVoiceId ?? "",
+    ttsEnabled: Boolean(row?.elevenlabsTtsEnabled),
+    sttEnabled: Boolean(row?.elevenlabsSttEnabled),
+  };
+}
+
 function decryptStoredKey(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
@@ -54,34 +78,14 @@ export async function GET(_request: Request, { params }: Params) {
   const botId = await findOwnedBot(auth.user, id);
   if (!botId) return jsonError("Chatbot not found", 404);
 
-  return NextResponse.json({ stripe: await stripeState(botId) });
+  return NextResponse.json({
+    stripe: await stripeState(botId),
+    elevenlabs: await elevenLabsState(botId),
+  });
 }
 
-/** Saves (and validates) or removes the bot's own Stripe secret key. */
-export async function PATCH(request: Request, { params }: Params) {
-  const auth = await apiUser("admin", "agency");
-  if (auth.error) return auth.error;
-
-  const { id } = await params;
-  const botId = await findOwnedBot(auth.user, id);
-  if (!botId) return jsonError("Chatbot not found", 404);
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonError("Invalid request", 400);
-  }
-
-  if (
-    !body ||
-    typeof body !== "object" ||
-    !Object.prototype.hasOwnProperty.call(body, "stripeSecretKey")
-  ) {
-    return jsonError("Missing Stripe key.", 400);
-  }
-
-  const raw = (body as { stripeSecretKey?: unknown }).stripeSecretKey;
+async function patchStripe(botId: string, body: Record<string, unknown>) {
+  const raw = body.stripeSecretKey;
   if (raw !== null && typeof raw !== "string") {
     return jsonError("Invalid Stripe key.", 400);
   }
@@ -115,7 +119,6 @@ export async function PATCH(request: Request, { params }: Params) {
 
   const key = typeof raw === "string" ? raw.trim() : "";
 
-  // Disconnect: remove the Stripe webhook first, then clear local secrets.
   if (!key) {
     const removalError = await removeOldWebhook();
     if (removalError) {
@@ -150,7 +153,6 @@ export async function PATCH(request: Request, { params }: Params) {
     );
   }
 
-  // Key changed: delete the previous endpoint before creating its replacement.
   const removalError = await removeOldWebhook(key);
   if (removalError) {
     return jsonError(
@@ -167,8 +169,6 @@ export async function PATCH(request: Request, { params }: Params) {
         stripeWebhookUrl(botId),
       );
     } catch (error) {
-      // The old endpoint is gone; avoid showing a stale "Webhook connected"
-      // state for the old key.
       await db.bot
         .update({
           where: { id: botId },
@@ -195,4 +195,162 @@ export async function PATCH(request: Request, { params }: Params) {
   });
 
   return NextResponse.json({ ok: true, stripe: await stripeState(botId) });
+}
+
+async function patchElevenLabs(botId: string, body: Record<string, unknown>) {
+  const hasKey = Object.prototype.hasOwnProperty.call(body, "elevenlabsApiKey");
+  const hasVoice = Object.prototype.hasOwnProperty.call(
+    body,
+    "elevenlabsVoiceId",
+  );
+  const hasTts = Object.prototype.hasOwnProperty.call(
+    body,
+    "elevenlabsTtsEnabled",
+  );
+  const hasStt = Object.prototype.hasOwnProperty.call(
+    body,
+    "elevenlabsSttEnabled",
+  );
+  if (!hasKey && !hasVoice && !hasTts && !hasStt) {
+    return jsonError("Missing ElevenLabs settings.", 400);
+  }
+
+  const existing = await db.bot.findUnique({
+    where: { id: botId },
+    select: {
+      elevenlabsApiKey: true,
+      elevenlabsVoiceId: true,
+      elevenlabsTtsEnabled: true,
+      elevenlabsSttEnabled: true,
+    },
+  });
+
+  // Disconnect clears the key, selected voice and both voice switches.
+  if (hasKey) {
+    const raw = body.elevenlabsApiKey;
+    if (raw !== null && typeof raw !== "string") {
+      return jsonError("Invalid ElevenLabs key.", 400);
+    }
+    const incoming = typeof raw === "string" ? raw.trim() : "";
+    if (!incoming) {
+      await db.bot.update({
+        where: { id: botId },
+        data: {
+          elevenlabsApiKey: null,
+          elevenlabsVoiceId: null,
+          elevenlabsTtsEnabled: false,
+          elevenlabsSttEnabled: false,
+        },
+      });
+      return NextResponse.json({
+        ok: true,
+        elevenlabs: await elevenLabsState(botId),
+      });
+    }
+  }
+
+  let storedKey = existing?.elevenlabsApiKey ?? null;
+  let voiceId = existing?.elevenlabsVoiceId ?? null;
+  let ttsEnabled = existing?.elevenlabsTtsEnabled ?? false;
+  let sttEnabled = existing?.elevenlabsSttEnabled ?? false;
+
+  if (hasKey) {
+    const key = (body.elevenlabsApiKey as string).trim();
+    if (key.length > 1000) return jsonError("Invalid ElevenLabs key.", 400);
+    try {
+      await validateElevenLabsKey(key);
+    } catch (error) {
+      if (error instanceof ElevenLabsError && error.status < 500) {
+        return jsonError(`ElevenLabs rejected that key: ${error.message}`, 400);
+      }
+      return jsonError(
+        "Could not reach ElevenLabs to validate the key. Try again.",
+        502,
+      );
+    }
+    const oldPlain = decryptStoredKey(existing?.elevenlabsApiKey);
+    if (oldPlain !== key) {
+      // A different account may not have the previously selected voice.
+      voiceId = null;
+      ttsEnabled = false;
+    }
+    storedKey = encryptSecret(key);
+  }
+
+  if (hasVoice) {
+    const raw = body.elevenlabsVoiceId;
+    if (raw !== null && typeof raw !== "string") {
+      return jsonError("Invalid voice.", 400);
+    }
+    const nextVoice = typeof raw === "string" ? raw.trim() : "";
+    if (nextVoice.length > 200) return jsonError("Invalid voice.", 400);
+    voiceId = nextVoice || null;
+    if (!voiceId) ttsEnabled = false;
+  }
+
+  if (hasTts) {
+    const raw = body.elevenlabsTtsEnabled;
+    if (typeof raw !== "boolean") {
+      return jsonError("Invalid voice replies setting.", 400);
+    }
+    if (raw && !voiceId) {
+      return jsonError("Choose a voice before enabling voice replies.", 400);
+    }
+    ttsEnabled = raw;
+  }
+
+  if (hasStt) {
+    const raw = body.elevenlabsSttEnabled;
+    if (typeof raw !== "boolean") {
+      return jsonError("Invalid voice messages setting.", 400);
+    }
+    sttEnabled = raw;
+  }
+
+  if ((ttsEnabled || sttEnabled || voiceId) && !storedKey) {
+    return jsonError("Connect ElevenLabs in the Connections tab first.", 400);
+  }
+
+  await db.bot.update({
+    where: { id: botId },
+    data: {
+      elevenlabsApiKey: storedKey,
+      elevenlabsVoiceId: voiceId,
+      elevenlabsTtsEnabled: ttsEnabled,
+      elevenlabsSttEnabled: sttEnabled,
+    },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    elevenlabs: await elevenLabsState(botId),
+  });
+}
+
+/** Saves/removes Stripe or ElevenLabs connection settings and switches. */
+export async function PATCH(request: Request, { params }: Params) {
+  const auth = await apiUser("admin", "agency");
+  if (auth.error) return auth.error;
+
+  const { id } = await params;
+  const botId = await findOwnedBot(auth.user, id);
+  if (!botId) return jsonError("Chatbot not found", 404);
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError("Invalid request", 400);
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return jsonError("Invalid request", 400);
+  }
+  const record = body as Record<string, unknown>;
+
+  if (Object.prototype.hasOwnProperty.call(record, "stripeSecretKey")) {
+    return patchStripe(botId, record);
+  }
+
+  return patchElevenLabs(botId, record);
 }

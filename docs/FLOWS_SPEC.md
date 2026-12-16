@@ -134,6 +134,30 @@ default; a Typing delay node overrides that default for the next message.
   the If cancelled flow once with `{payment_status}` = `cancelled` (plus the amount and currency).
 - **Test chat:** keeps refusing to create real checkouts.
 
+### Voice (ElevenLabs)
+
+- **Connections:** per-bot ElevenLabs API key validated on save, encrypted with `ENCRYPTION_KEY`, masked in
+  the UI and never sent to the browser. Voice dropdown loads `GET /v1/voices` server-side (premade +
+  account voices), sorted by name. **Test** plays the selected voice's `preview_url` directly (free,
+  no generation). Two switches enable **Voice replies (TTS)** and **Voice messages (STT)**.
+  Disconnecting clears the key, selected voice and both switches.
+- **STT (Voice messages):** when enabled, the widget shows a record button next to send. Max 30
+  seconds with a visible timer and automatic stop. Audio is uploaded and saved under
+  `public/uploads/<botId>/` like other uploads, then transcribed server-side with ElevenLabs Scribe.
+  The transcript goes through the exact same pipeline as a typed message (AI routing, triggers,
+  flows). The widget shows the audio player for the visitor's message; the contact page shows the
+  audio player plus the transcript. If transcription fails, the bot replies
+  “Couldn't understand the audio, please try again or type.” and no AI call is made. The free AI
+  limit is unchanged: only the AI reply counts, exactly as for a typed message.
+- **TTS (Voice replies):** only normal AI text replies are converted. Flow nodes (Text or any other),
+  AI node output, structured data, button labels, system messages and human agent replies during
+  handoff are never converted. The audio is generated once with the selected voice, saved under the
+  bot's uploads, and attached to the message so reloads reuse the file. The widget shows the reply
+  text plus an audio player; only the newest audio autoplays when it arrives (older players stay
+  normal), and blocked autoplay simply leaves the player. The contact page shows text plus player.
+  On TTS failure the text is sent alone and the error is logged.
+- **Costs:** every ElevenLabs call uses the bot's own saved key, never a platform key.
+
 ### Buttons and quick replies
 
 - Each one opens a URL or runs another flow (e.g. Yes runs flow A, No runs flow B).

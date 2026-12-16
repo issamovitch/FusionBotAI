@@ -12,6 +12,7 @@ import {
   type ChatTurnTrace,
 } from "@/lib/flows/chat-runtime";
 import { persistFlowMessages } from "@/lib/flows/messages";
+import { buildVoiceReplyPayload } from "@/lib/flows/voice-reply";
 import {
   parseMessagePayload,
   type MessagePayload,
@@ -65,6 +66,9 @@ const TEST_BOT_SELECT = {
   model: true,
   apiKey: true,
   apiKeyProvider: true,
+  elevenlabsApiKey: true,
+  elevenlabsVoiceId: true,
+  elevenlabsTtsEnabled: true,
   agency: { select: { email: true } },
 } as const;
 
@@ -233,6 +237,7 @@ async function loadTestTurn({
 
   let trace: ChatTurnTrace;
   let outgoing: ChatTurnMessage[] = [];
+  let normalAiReply = false;
   let url: string | undefined;
 
   try {
@@ -275,6 +280,7 @@ async function loadTestTurn({
       } else {
         trace = result.trace;
         outgoing = result.messages;
+        normalAiReply = Boolean(result.normalAiReply);
       }
     }
   } catch (error) {
@@ -286,6 +292,25 @@ async function loadTestTurn({
       }),
       502,
     );
+  }
+
+  if (
+    normalAiReply &&
+    outgoing.length === 1 &&
+    outgoing[0].payload.kind === "text"
+  ) {
+    const voiced = await buildVoiceReplyPayload({
+      bot: {
+        id: bot.id,
+        elevenlabsApiKey: bot.elevenlabsApiKey,
+        elevenlabsVoiceId: bot.elevenlabsVoiceId,
+        elevenlabsTtsEnabled: bot.elevenlabsTtsEnabled,
+      },
+      text: outgoing[0].text,
+      fallbackPayload: outgoing[0].payload,
+      logPrefix: "test-chat",
+    });
+    outgoing = [{ ...outgoing[0], payload: voiced }];
   }
 
   const assistantEvents = await persistFlowMessages({

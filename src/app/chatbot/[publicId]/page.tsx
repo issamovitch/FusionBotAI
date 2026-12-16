@@ -23,10 +23,14 @@ export default async function ChatbotChatPage(
       welcomeMessage: true,
       color: true,
       language: true,
+      elevenlabsSttEnabled: true,
+      elevenlabsApiKey: true,
     },
   });
 
   if (!bot) notFound();
+
+  const { elevenlabsApiKey, elevenlabsSttEnabled, ...publicBot } = bot;
 
   const vidValue = Array.isArray(searchParams.vid)
     ? searchParams.vid[0]
@@ -37,7 +41,8 @@ export default async function ChatbotChatPage(
       publicId={publicId}
       visitorId={vidValue ?? null}
       bot={{
-        ...bot,
+        ...publicBot,
+        sttEnabled: Boolean(elevenlabsSttEnabled && elevenlabsApiKey),
         avatarUrl: bot.avatarUrl ? `/api/widget/${publicId}/logo` : null,
       }}
       embed={embedValue === "1"}

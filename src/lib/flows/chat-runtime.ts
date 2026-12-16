@@ -81,6 +81,8 @@ export type ChatTurnResult =
       aiUsed: boolean;
       /** Extra AI node calls (free-tier metering). */
       aiNodeCalls?: number;
+      /** True when this is a normal AI text answer (eligible for TTS). */
+      normalAiReply?: boolean;
     }
   | { kind: "limit" };
 
@@ -454,6 +456,7 @@ export async function runTypedMessage({
       },
       contactUpdated: runtime.contactUpdated,
       aiUsed: true,
+      normalAiReply: true,
     };
   }
 
@@ -485,6 +488,7 @@ export async function runTypedMessage({
           trace,
           contactUpdated: runtime.contactUpdated,
           aiUsed: true,
+          normalAiReply: true,
         };
       }
     }
@@ -510,6 +514,7 @@ export async function runTypedMessage({
       },
       contactUpdated: runtime.contactUpdated,
       aiUsed: true,
+      normalAiReply: true,
     };
   }
 
@@ -536,6 +541,7 @@ export async function runTypedMessage({
       },
       contactUpdated: runtime.contactUpdated,
       aiUsed: true,
+      normalAiReply: true,
     };
   }
 
