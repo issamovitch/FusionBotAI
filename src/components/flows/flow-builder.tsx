@@ -19,10 +19,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent } from "react";
 
 import {
+  FlowTargetNodeView,
   START_NODE_ID,
   StartNodeView,
   StepNodeView,
   type BuilderNode,
+  type FlowTargetNode,
   type StartNode,
 } from "@/components/flows/graph-node";
 import { FlowEdge } from "@/components/flows/flow-edge";
@@ -66,6 +68,7 @@ import {
   outputLabel,
   outputTarget,
   pruneStepReferences,
+  resolveOutputTarget,
   stepOutputs,
 } from "@/lib/flows/graph";
 import {
@@ -113,13 +116,18 @@ type BuilderSnapshot = {
   steps: FlowStepSnapshot[];
 };
 
-const NODE_TYPES = { flowStep: StepNodeView, flowStart: StartNodeView };
+const NODE_TYPES = {
+  flowStep: StepNodeView,
+  flowStart: StartNodeView,
+  flowTarget: FlowTargetNodeView,
+};
 const EDGE_TYPES = { flowEdge: FlowEdge };
 
 const START_NODE_WIDTH = 150;
 const STEP_NODE_WIDTH = 160;
 const NODE_HEIGHT_ESTIMATE = 90;
 const NEW_NODE_GAP = 80;
+const FLOW_TARGET_OFFSET_X = 190;
 
 const NODE_CATEGORIES: FlowNodeCategory[] = ["content", "logic", "action"];
 
@@ -165,6 +173,17 @@ function setOutputTarget(
   target: string | null,
 ): FlowStepSnapshot {
   if (output === "next") return { ...step, nextKey: target };
+  if (
+    step.type === "stripe_checkout" &&
+    (output === "success" || output === "cancelled")
+  ) {
+    const field =
+      output === "success" ? "afterPaymentFlowId" : "cancelledFlowId";
+    return {
+      ...step,
+      config: { ...step.config, [field]: target ?? "" },
+    };
+  }
   if (output === "else" || output === "success" || output === "error") {
     return {
       ...step,
@@ -524,6 +543,55 @@ function FlowBuilderInner({
   }, [signature, savedSignature, loading, context, draft, botId, flowId]);
 
   // --- nodes and edges ------------------------------------------------------
+  const flowTargetRefs = useMemo(() => {
+    if (!context) return [];
+    const stepKeys = new Set(steps.map((step) => step.key));
+    const refs: Array<{
+      id: string;
+      source: string;
+      sourceHandle: string;
+      flowId: string;
+      flowName: string;
+      active: boolean;
+      x: number;
+      y: number;
+      label: string | undefined;
+    }> = [];
+
+    for (const step of steps) {
+      const outputs = stepOutputs(step);
+      const outputCount = outputs.length;
+      const nodeHeight = Math.max(126, outputCount * 28 + 50);
+      for (const [index, output] of outputs.entries()) {
+        const resolved = resolveOutputTarget(
+          step,
+          output,
+          stepKeys,
+          context.flows,
+        );
+        if (!resolved || resolved.kind !== "flow") continue;
+        const flow = context.flows.find((entry) => entry.id === resolved.flowId);
+        const ratio = (index + 1) / (outputCount + 1);
+        refs.push({
+          id: `flowTarget:${step.key}:${output}:${resolved.flowId}`,
+          source: step.key,
+          sourceHandle: output,
+          flowId: resolved.flowId,
+          flowName: flow?.name ?? "Deleted flow",
+          active: flow?.active ?? false,
+          x: step.x + FLOW_TARGET_OFFSET_X,
+          y: step.y + Math.round(ratio * nodeHeight) - 14,
+          label:
+            output === "next" || output === "else"
+              ? undefined
+              : outputLabel(step, output),
+        });
+      }
+    }
+
+    return refs;
+  }, [context, steps]);
+
   const derivedNodes = useMemo<BuilderNode[]>(() => {
     if (!context) return [];
 
@@ -543,6 +611,19 @@ function FlowBuilderInner({
       },
     };
 
+    const flowTargets: FlowTargetNode[] = flowTargetRefs.map((ref) => ({
+      id: ref.id,
+      type: "flowTarget",
+      position: { x: ref.x, y: ref.y },
+      draggable: false,
+      selectable: false,
+      deletable: false,
+      data: {
+        flowName: ref.flowName,
+        active: ref.active,
+      },
+    }));
+
     return [
       start,
       ...steps.map((step) => ({
@@ -555,10 +636,12 @@ function FlowBuilderInner({
           issues: grouped.byStep.get(step.key) ?? [],
         },
       })),
+      ...flowTargets,
     ];
   }, [
     context,
     steps,
+    flowTargetRefs,
     startX,
     startY,
     selectedKey,
@@ -597,30 +680,61 @@ function FlowBuilderInner({
       });
     }
 
+    const flows = context?.flows ?? [];
     for (const step of steps) {
       for (const output of stepOutputs(step)) {
-        const target = outputTarget(step, output);
-        if (!target || !byKey.has(target)) continue;
+        const resolved = resolveOutputTarget(step, output, byKey, flows);
+        if (!resolved || resolved.kind === "missing") continue;
 
+        const label =
+          output === "next" || output === "else"
+            ? undefined
+            : outputLabel(step, output);
+
+        if (resolved.kind === "flow") {
+          const ghost = flowTargetRefs.find(
+            (ref) =>
+              ref.source === step.key &&
+              ref.sourceHandle === output &&
+              ref.flowId === resolved.flowId,
+          );
+          if (!ghost) continue;
+          result.push({
+            id: `${step.key}:${output}`,
+            source: step.key,
+            sourceHandle: output,
+            target: ghost.id,
+            targetHandle: "in",
+            type: "flowEdge",
+            style: {
+              stroke: "#8b5cf6",
+              strokeWidth: 1.5,
+              strokeDasharray: "4 3",
+            },
+            markerEnd: { ...marker, color: "#8b5cf6" },
+            label,
+            labelStyle: { fontSize: 10, color: "#7c3aed" },
+          });
+          continue;
+        }
+
+        if (!byKey.has(resolved.key)) continue;
         result.push({
           id: `${step.key}:${output}`,
           source: step.key,
           sourceHandle: output,
-          target,
+          target: resolved.key,
           type: "flowEdge",
           style,
           markerEnd: marker,
-          label:
-            output === "next" || output === "else"
-              ? undefined
-              : outputLabel(step, output),
+          label,
           labelStyle: { fontSize: 10, color: "#71717a" },
         });
       }
     }
 
     return result;
-  }, [steps, entryKey]);
+  }, [steps, entryKey, context, flowTargetRefs]);
 
   useEffect(() => {
     setEdges(derivedEdges);

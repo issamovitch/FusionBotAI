@@ -115,6 +115,10 @@ and on the contact page.
 - **Node settings:** optional **After payment, run flow** and **If cancelled, run flow** pickers.
   Each lists **Don't run a flow**, the other nodes of this flow (`Node: ...`, starting the run at
   that node) and the bot's other flows (`Flow: ...`).
+- **Canvas:** Stripe checkout shows **Next**, a green dot with **Success**, and a red dot with
+  **Cancelled**. Success/Cancelled targets appear as edges after the node (or can be wired by
+  dragging from the handles); a target in another flow shows a dashed violet **Flow: name**
+  indicator after the node. Condition flow targets use the same canvas indicator.
 - **Webhook:** `POST /api/stripe/webhook/{botId}` verifies the `Stripe-Signature` with that bot's
   signing secret and rejects invalid signatures. Each Stripe event id is processed only once.
   When a session is completed and paid (or `async_payment_succeeded`), it saves

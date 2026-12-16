@@ -515,9 +515,12 @@ from a bot's **Flows** and **Variables** tabs.
   `{payment_status}`, `{payment_amount}` and `{payment_currency}` flow
   variables; its messages are stored and broadcast live to the widget and
   contact page. Both target pickers list **Don't run a flow**, the other nodes
-  of this flow (`Node: ...`) and the bot's other flows (`Flow: ...`).
-  `async_payment_failed` sets `{payment_status}` = `failed` and runs the **If
-  cancelled, run flow** target.
+  of this flow (`Node: ...`) and the bot's other flows (`Flow: ...`). On the
+  canvas the node shows **Next**, green **Success** and red **Cancelled**
+  outputs; their targets appear as edges/nodes after it, and a flow target in
+  another flow appears as a dashed violet `Flow: name` indicator (same for
+  Condition flow targets). `async_payment_failed` sets `{payment_status}` =
+  `failed` and runs the **If cancelled, run flow** target.
 - The `/pay/cancel` page looks up the bot that created the session, verifies
   the session belongs to that bot with its Stripe key, and runs the **If
   cancelled, run flow** once with `{payment_status}` = `cancelled`. Both result

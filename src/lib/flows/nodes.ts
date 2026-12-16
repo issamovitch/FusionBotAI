@@ -177,6 +177,10 @@ export const FLOW_NODE_META: Record<FlowStepType, FlowNodeMeta> = {
     label: "Stripe checkout",
     hint: "Create a checkout for EUR products and send the pay button",
     category: "action",
-    outputs: NEXT_OUTPUT,
+    outputs: [
+      { id: "next", label: "Next" },
+      { id: "success", label: "Success" },
+      { id: "cancelled", label: "Cancelled" },
+    ],
   },
 };

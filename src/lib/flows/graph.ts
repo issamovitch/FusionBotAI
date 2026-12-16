@@ -23,6 +23,7 @@ import {
   readStripeCheckoutConfig,
   readUpdateContactConfig,
 } from "@/lib/flows/action-config";
+import { resolveCheckoutTarget } from "@/lib/flows/checkout-targets";
 import {
   readAiNodeConfig,
   readApiRequestConfig,
@@ -49,6 +50,9 @@ export function stepOutputs(step: FlowStepSnapshot): string[] {
   }
   if (step.type === "api_request") return ["success", "error"];
   if (step.type === "ai") return ["success", "error"];
+  if (step.type === "stripe_checkout") {
+    return ["next", "success", "cancelled"];
+  }
   if (step.type === "handoff") return [];
   return ["next"];
 }
@@ -72,6 +76,17 @@ export function outputTarget(
   output: string,
 ): string | null {
   if (output === "next") return step.nextKey;
+  if (
+    step.type === "stripe_checkout" &&
+    (output === "success" || output === "cancelled")
+  ) {
+    const config = readStripeCheckoutConfig(step.config);
+    const target =
+      output === "success"
+        ? config.afterPaymentFlowId
+        : config.cancelledFlowId;
+    return target.trim() || null;
+  }
   if (output === "else" || output === "success" || output === "error") {
     return step.branches?.[output] ?? null;
   }
@@ -82,6 +97,54 @@ export function outputTarget(
     );
   }
   return null;
+}
+
+export type ResolvedOutputTarget =
+  | { kind: "node"; key: string }
+  | { kind: "flow"; flowId: string }
+  | { kind: "missing" };
+
+/**
+ * Resolves an output to a node in this flow, another flow, or missing.
+ * Stripe checkout success/cancelled outputs may store a node key, a `flow:`
+ * target, or (older rows) a raw flow id.
+ */
+export function resolveOutputTarget(
+  step: FlowStepSnapshot,
+  output: string,
+  stepKeys: ReadonlySet<string>,
+  flows: ReadonlyArray<{ id: string }>,
+): ResolvedOutputTarget | null {
+  const target = outputTarget(step, output);
+  if (!target) return null;
+
+  if (
+    step.type === "stripe_checkout" &&
+    (output === "success" || output === "cancelled")
+  ) {
+    const raw = target.trim();
+    const prefixedFlowId = flowTargetId(raw);
+    if (prefixedFlowId) return { kind: "flow", flowId: prefixedFlowId };
+
+    const resolved = resolveCheckoutTarget({
+      value: raw,
+      currentFlowId: "",
+      nodeKey: step.key,
+      stepKeys,
+      flows,
+    });
+    if (!resolved.ok || !resolved.target) return { kind: "missing" };
+    if (resolved.target.kind === "flow") {
+      return { kind: "flow", flowId: resolved.target.flowId };
+    }
+    return { kind: "node", key: resolved.target.nodeKey };
+  }
+
+  const targetFlowId = flowTargetId(target);
+  if (targetFlowId) return { kind: "flow", flowId: targetFlowId };
+  return stepKeys.has(target)
+    ? { kind: "node", key: target }
+    : { kind: "missing" };
 }
 
 export function stepTargets(step: FlowStepSnapshot): string[] {
@@ -206,13 +269,20 @@ export function graphIssues(
     add(null, "The Start node points to a deleted node. Reconnect it.", "entry");
   }
 
+  const stepKeys = new Set(byKey.keys());
   for (const step of steps) {
     for (const output of stepOutputs(step)) {
-      const target = outputTarget(step, output);
-      // No target means the flow ends on that path (there is no End node).
-      const targetFlowId = flowTargetId(target);
-      if (targetFlowId) {
-        if (!flows.some((flow) => flow.id === targetFlowId)) {
+      const resolved = resolveOutputTarget(step, output, stepKeys, flows);
+      if (!resolved) continue;
+      if (
+        step.type === "stripe_checkout" &&
+        (output === "success" || output === "cancelled")
+      ) {
+        // Stripe target validation reports missing/self node or flow targets.
+        continue;
+      }
+      if (resolved.kind === "flow") {
+        if (!flows.some((flow) => flow.id === resolved.flowId)) {
           add(
             step.key,
             `The “${outputLabel(step, output)}” output points to a deleted flow.`,
@@ -220,7 +290,7 @@ export function graphIssues(
         }
         continue;
       }
-      if (target && !byKey.has(target)) {
+      if (resolved.kind === "missing" || !byKey.has(resolved.key)) {
         add(
           step.key,
           `The “${outputLabel(step, output)}” output points to a deleted node.`,
@@ -432,8 +502,32 @@ export function pruneStepReferences(
         }
       : null;
 
+    let config = step.config;
+    if (step.type === "stripe_checkout") {
+      const checkout = readStripeCheckoutConfig(step.config);
+      const afterPaymentFlowId =
+        checkout.afterPaymentFlowId === removedKey
+          ? ""
+          : checkout.afterPaymentFlowId;
+      const cancelledFlowId =
+        checkout.cancelledFlowId === removedKey
+          ? ""
+          : checkout.cancelledFlowId;
+      if (
+        afterPaymentFlowId !== checkout.afterPaymentFlowId ||
+        cancelledFlowId !== checkout.cancelledFlowId
+      ) {
+        config = {
+          ...step.config,
+          afterPaymentFlowId,
+          cancelledFlowId,
+        };
+      }
+    }
+
     return {
       ...step,
+      config,
       nextKey: step.nextKey === removedKey ? null : step.nextKey,
       branches,
     };

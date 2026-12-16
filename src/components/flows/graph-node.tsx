@@ -49,7 +49,14 @@ export type StartNodeData = {
 
 export type StartNode = Node<StartNodeData, "flowStart">;
 
-export type BuilderNode = StepNode | StartNode;
+export type FlowTargetNodeData = {
+  flowName: string;
+  active: boolean;
+};
+
+export type FlowTargetNode = Node<FlowTargetNodeData, "flowTarget">;
+
+export type BuilderNode = StepNode | StartNode | FlowTargetNode;
 
 function outputTop(index: number, count: number): string {
   if (count <= 1) return "50%";
@@ -116,12 +123,41 @@ export function StartNodeView({ data, selected }: NodeProps<StartNode>) {
   );
 }
 
+export function FlowTargetNodeView({ data }: NodeProps<FlowTargetNode>) {
+  const { flowName, active } = data;
+  return (
+    <div className="relative w-[128px] rounded-lg border border-dashed border-violet-300 bg-violet-50/90 px-2 py-1.5 text-left shadow-sm">
+      <Handle
+        type="target"
+        position={Position.Left}
+        id="in"
+        isConnectable={false}
+        className="!h-3 !w-3 !border-2 !border-white !bg-violet-500"
+      />
+      <p
+        className="flex items-center gap-1 truncate text-[10px] font-semibold leading-[14px] text-violet-950"
+        title={`Flow: ${flowName}${active ? "" : " (inactive)"}`}
+      >
+        <span className="shrink-0 rounded bg-violet-100 px-1 text-[8px] font-bold uppercase tracking-wide text-violet-700">
+          Flow
+        </span>
+        <span className="truncate">
+          {flowName}
+          {active ? "" : " (off)"}
+        </span>
+      </p>
+    </div>
+  );
+}
+
 export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
   const { step, issues } = data;
   const meta = FLOW_NODE_META[step.type];
   const outputs = stepOutputs(step);
   const hasErrors = issues.length > 0;
   const isCondition = step.type === "condition";
+  const isStripeCheckout = step.type === "stripe_checkout";
+  const hasInlineOutputs = isCondition || isStripeCheckout;
   const outputsKey = outputs.join("|");
   const updateNodeInternals = useUpdateNodeInternals();
 
@@ -133,13 +169,25 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
   }, [id, outputsKey]);
 
   function outputDotClass(output: string): string {
-    if (!isCondition) return "!bg-zinc-400";
-    return output === "else" ? "!bg-red-500" : "!bg-emerald-500";
+    if (isCondition) {
+      return output === "else" ? "!bg-red-500" : "!bg-emerald-500";
+    }
+    if (isStripeCheckout) {
+      if (output === "success") return "!bg-emerald-500";
+      if (output === "cancelled") return "!bg-red-500";
+    }
+    return "!bg-zinc-400";
   }
 
   function outputLabelClass(output: string): string {
-    if (!isCondition) return "text-zinc-500";
-    return output === "else" ? "text-red-600" : "text-emerald-700";
+    if (isCondition) {
+      return output === "else" ? "text-red-600" : "text-emerald-700";
+    }
+    if (isStripeCheckout) {
+      if (output === "success") return "text-emerald-700";
+      if (output === "cancelled") return "text-red-600";
+    }
+    return "text-zinc-500";
   }
 
   return (
@@ -152,7 +200,7 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
             : "border-zinc-200"
       }`}
       style={
-        isCondition
+        hasInlineOutputs
           ? { minHeight: Math.max(126, outputs.length * 28 + 50) }
           : undefined
       }
@@ -184,7 +232,7 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
       <div className="px-2.5 py-2">
         <p
           className={`line-clamp-2 text-[11px] leading-4 text-zinc-600 ${
-            isCondition ? "pr-14" : ""
+            hasInlineOutputs ? "pr-14" : ""
           }`}
         >
           {genericStepSummary(step)}
@@ -196,7 +244,7 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
         ) : null}
       </div>
 
-      {outputs.length > 0 && !isCondition ? (
+      {outputs.length > 0 && !hasInlineOutputs ? (
         <div className="flex items-center justify-end gap-1 border-t border-zinc-100 px-2 py-1">
           {outputs.map((output) => (
             <span
@@ -209,7 +257,7 @@ export function StepNodeView({ id, data, selected }: NodeProps<StepNode>) {
         </div>
       ) : null}
 
-      {isCondition
+      {hasInlineOutputs
         ? outputs.map((output, index) => (
             <span
               key={`label-${output}`}
