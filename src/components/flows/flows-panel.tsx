@@ -102,6 +102,7 @@ export function FlowsPanel({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteUsedBy, setDeleteUsedBy] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
   async function refresh() {
     if (refreshing) return;
@@ -186,6 +187,43 @@ export function FlowsPanel({
       setCreateError("Network error while creating the flow.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function toggleActive(flow: FlowSummary) {
+    if (togglingId) return;
+    setTogglingId(flow.id);
+    setError(null);
+    const nextActive = !flow.active;
+
+    try {
+      const response = await fetch(
+        `/api/chatbots/${botId}/flows/${flow.id}/active`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: nextActive }),
+        },
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        active?: boolean;
+        error?: string;
+      };
+      if (!response.ok || typeof data.active !== "boolean") {
+        setError(data.error || "Could not update the flow status.");
+        return;
+      }
+      setFlows((current) =>
+        current.map((entry) =>
+          entry.id === flow.id
+            ? { ...entry, active: Boolean(data.active) }
+            : entry,
+        ),
+      );
+    } catch {
+      setError("Network error while updating the flow status.");
+    } finally {
+      setTogglingId(null);
     }
   }
 
@@ -374,7 +412,33 @@ export function FlowsPanel({
                   </td>
 
                   <td className="px-5 py-3.5">
-                    <div className="flex items-center justify-end gap-1">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={flow.active}
+                        aria-label={`Turn ${flow.name} ${flow.active ? "off" : "on"}`}
+                        title={
+                          flow.active
+                            ? "Disable this flow"
+                            : "Enable this flow"
+                        }
+                        disabled={togglingId !== null}
+                        onClick={() => void toggleActive(flow)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                          flow.active
+                            ? "border-emerald-500 bg-emerald-500"
+                            : "border-zinc-300 bg-zinc-300"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition ${
+                            flow.active
+                              ? "translate-x-[18px]"
+                              : "translate-x-0.5"
+                          }`}
+                        />
+                      </button>
                       <Link
                         href={flowHref(flow.id)}
                         className={`${smallButtonClass} no-underline`}
