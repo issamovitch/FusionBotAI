@@ -399,7 +399,7 @@ export function ConnectionsPanel({ botId }: { botId: string }) {
   const selectedVoice = voices.find((voice) => voice.id === eleven.voiceId);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="grid gap-4 lg:grid-cols-3">
       <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-2">
