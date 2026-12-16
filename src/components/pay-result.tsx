@@ -1,23 +1,5 @@
-"use client";
-
-import { useState } from "react";
-
 export function PayResult({ kind }: { kind: "success" | "cancel" }) {
   const success = kind === "success";
-  const [triedClose, setTriedClose] = useState(false);
-
-  function returnToChat() {
-    // Stripe Checkout usually opens in a new tab from the widget.
-    try {
-      window.opener?.focus();
-    } catch {
-      /* opener may be unavailable */
-    }
-    window.close();
-    window.setTimeout(() => {
-      if (!window.closed) setTriedClose(true);
-    }, 150);
-  }
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-10">
@@ -66,27 +48,9 @@ export function PayResult({ kind }: { kind: "success" | "cancel" }) {
         </h1>
         <p className="mt-2 text-sm leading-6 text-zinc-500">
           {success
-            ? "Your payment was confirmed. Return to the chat to continue the conversation."
+            ? "Your payment was confirmed. You can close this tab to return to the chat."
             : "No payment was taken. You can close this tab to return to the chat."}
         </p>
-
-        {success ? (
-          <>
-            <button
-              type="button"
-              onClick={returnToChat}
-              className="mt-5 inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
-            >
-              Return to chat
-            </button>
-
-            {triedClose ? (
-              <p className="mt-3 text-xs text-zinc-500">
-                You can close this tab to go back to the chat.
-              </p>
-            ) : null}
-          </>
-        ) : null}
       </div>
     </main>
   );
