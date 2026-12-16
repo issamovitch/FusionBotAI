@@ -10,11 +10,22 @@ import {
   resolveAiAccess,
   type AiAccess,
 } from "@/lib/ai/models";
+import {
+  normalizeBusinessHours,
+  type BusinessHoursConfig,
+} from "@/lib/business-hours";
 import { db } from "@/lib/db";
+import {
+  normalizeAllowedDomains,
+} from "@/lib/allowed-domains";
 import {
   normalizeMenuConfig,
   type BotMenuConfig,
 } from "@/lib/menu-config";
+import {
+  normalizeProactiveGreeting,
+  type ProactiveGreetingConfig,
+} from "@/lib/proactive-greeting";
 import { maskSecret } from "@/lib/secrets";
 import {
   widgetThemeFromBot,
@@ -63,6 +74,10 @@ export const CHATBOT_SELECT = {
   maxOutputTokens: true,
   messageHistoryLength: true,
   menuConfig: true,
+  active: true,
+  allowedDomains: true,
+  businessHours: true,
+  proactiveGreeting: true,
   status: true,
   createdAt: true,
   themeMode: true,
@@ -130,6 +145,12 @@ export type ChatbotRow = {
   messageHistoryLength: number;
   /** Widget header menu configuration (Tools tab). */
   menu: BotMenuConfig;
+  /** Inactive chatbots do not load in the public widget/chat pages. */
+  active: boolean;
+  /** Hostnames where the widget may run; empty means everywhere. */
+  allowedDomains: string[];
+  businessHours: BusinessHoursConfig;
+  proactiveGreeting: ProactiveGreetingConfig;
 };
 
 export function toChatbotRow(bot: ChatbotRecord): ChatbotRow {
@@ -180,5 +201,9 @@ export function toChatbotRow(bot: ChatbotRecord): ChatbotRow {
     maxOutputTokens: bot.maxOutputTokens,
     messageHistoryLength: bot.messageHistoryLength,
     menu: normalizeMenuConfig(bot.menuConfig),
+    active: bot.active,
+    allowedDomains: normalizeAllowedDomains(bot.allowedDomains),
+    businessHours: normalizeBusinessHours(bot.businessHours),
+    proactiveGreeting: normalizeProactiveGreeting(bot.proactiveGreeting),
   };
 }

@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import {
+  copyFile,
   mkdir,
   readFile,
   readdir,
@@ -313,6 +314,50 @@ export async function deleteBotUploads(botId: string): Promise<void> {
     recursive: true,
     force: true,
   });
+}
+
+/** Copies every stored upload (and its metadata) to another bot's folder. */
+export async function copyBotUploads(
+  sourceBotId: string,
+  targetBotId: string,
+): Promise<number> {
+  if (!sourceBotId || !targetBotId || sourceBotId === targetBotId) return 0;
+  const sourceDir = botUploadDirectory(sourceBotId);
+  const targetDir = botUploadDirectory(targetBotId);
+  if (path.resolve(sourceDir) === path.resolve(targetDir)) return 0;
+
+  let copied = 0;
+
+  async function copyDirectory(source: string, target: string): Promise<void> {
+    let entries;
+    try {
+      entries = await readdir(source, { withFileTypes: true });
+    } catch (error) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        (error as { code?: string }).code === "ENOENT"
+      ) {
+        return;
+      }
+      throw error;
+    }
+    await mkdir(target, { recursive: true });
+    for (const entry of entries) {
+      const from = path.join(source, entry.name);
+      const to = path.join(target, entry.name);
+      if (entry.isDirectory()) {
+        await copyDirectory(from, to);
+      } else if (entry.isFile()) {
+        await copyFile(from, to);
+        if (!entry.name.startsWith(".")) copied += 1;
+      }
+    }
+  }
+
+  await copyDirectory(sourceDir, targetDir);
+  return copied;
 }
 
 /**

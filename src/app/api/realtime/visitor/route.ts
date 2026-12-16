@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 
+import {
+  CHATBOT_INACTIVE_MESSAGE,
+  DOMAIN_BLOCKED_MESSAGE,
+  isEmbedAllowed,
+} from "@/lib/allowed-domains";
 import { db } from "@/lib/db";
 import { conversationChannel, realtimeSettings } from "@/lib/realtime/config";
 import { createRealtimeToken } from "@/lib/realtime/token";
@@ -82,12 +87,30 @@ export async function GET(request: Request) {
 
   const bot = await db.bot.findFirst({
     where: { OR: [{ publicId: botKey }, { id: botKey }] },
-    select: { id: true },
+    select: { id: true, active: true, allowedDomains: true },
   });
   if (!bot) {
     return NextResponse.json(
       { error: "Chatbot not found." },
       { status: 404, headers: CORS_HEADERS },
+    );
+  }
+  if (!bot.active) {
+    return NextResponse.json(
+      { error: CHATBOT_INACTIVE_MESSAGE },
+      { status: 403, headers: CORS_HEADERS },
+    );
+  }
+  if (
+    !isEmbedAllowed({
+      allowedDomains: bot.allowedDomains,
+      request,
+      embedOrigin: url.searchParams.get("embedOrigin"),
+    })
+  ) {
+    return NextResponse.json(
+      { error: DOMAIN_BLOCKED_MESSAGE },
+      { status: 403, headers: CORS_HEADERS },
     );
   }
 

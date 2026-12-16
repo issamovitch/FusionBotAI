@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import {
   IconAlert,
   IconClock,
+  IconCopy,
   IconEye,
   IconGrid,
   IconPencil,
@@ -85,6 +86,8 @@ export function ChatbotTable({
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<ChatbotRow | null>(null);
   const [deleting, setDeleting] = useState<ChatbotRow | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     const base = {
@@ -126,6 +129,31 @@ export function ChatbotTable({
   function handleDeleted(id: string) {
     setChatbots((current) => current.filter((row) => row.id !== id));
     setDeleting(null);
+  }
+
+  async function duplicateChatbot(chatbot: ChatbotRow) {
+    if (duplicatingId) return;
+    setDuplicatingId(chatbot.id);
+    setActionError(null);
+    try {
+      const response = await fetch(`/api/chatbots/${chatbot.id}/duplicate`, {
+        method: "POST",
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        chatbot?: ChatbotRow;
+      };
+      if (!response.ok || !data.chatbot) {
+        setActionError(data.error || "Could not duplicate this chatbot.");
+        return;
+      }
+      setChatbots((current) => [data.chatbot as ChatbotRow, ...current]);
+      toastSuccess("Chatbot duplicated.");
+    } catch {
+      setActionError("Network error. Please try again.");
+    } finally {
+      setDuplicatingId(null);
+    }
   }
 
   const filters: {
@@ -196,6 +224,15 @@ export function ChatbotTable({
           </div>
         </div>
 
+        {actionError ? (
+          <div
+            role="alert"
+            className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-700"
+          >
+            {actionError}
+          </div>
+        ) : null}
+
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-left text-sm">
             <thead>
@@ -238,6 +275,11 @@ export function ChatbotTable({
                             </span>
                           ) : null}
                         </span>
+                        {!chatbot.active ? (
+                          <span className="mt-0.5 inline-flex rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 ring-1 ring-zinc-200">
+                            Inactive
+                          </span>
+                        ) : null}
                         {chatbot.description && (
                           <span className="mt-0.5 block max-w-[260px] truncate text-xs text-zinc-400">
                             {chatbot.description}
@@ -274,6 +316,17 @@ export function ChatbotTable({
                       >
                         <IconPencil />
                         Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void duplicateChatbot(chatbot)}
+                        disabled={duplicatingId !== null}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <IconCopy />
+                        {duplicatingId === chatbot.id
+                          ? "Duplicating…"
+                          : "Duplicate"}
                       </button>
                       <button
                         type="button"

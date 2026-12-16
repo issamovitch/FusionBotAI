@@ -713,10 +713,11 @@ by `src/lib/widget-theme.ts`: selected-font `@font-face` rules first, then CSS
 variables, the `fb-` part classes, and the bot's custom CSS last.
 `public/widget.js` applies the launcher position,
 launcher icon, panel size, corners and dark panel background from the public
-config (`/api/widget/[publicId]`). Custom CSS stays inside the iframe except
-rules targeting `.fb-launcher`: those are extracted, sanitized and scoped under
-`#fb-widget` so they style only our launcher on the host page and never the
-client's site.
+config (`/api/widget/[publicId]`). The launcher, proactive greeting bubble and
+panel are styled from the bot's theme. Custom CSS stays inside the iframe except
+rules targeting `.fb-launcher` or `.fb-greeting`: those are extracted, sanitized
+and scoped under `#fb-widget` so they style only our embed shell on the host
+page and never the client's site.
 
 ### Live preview
 
@@ -758,6 +759,7 @@ selected widget size.
 | `fb-send` | Send button |
 | `fb-record` | Voice record button |
 | `fb-launcher` | Floating launcher button (embed shell) |
+| `fb-greeting` | Proactive greeting bubble above the launcher (embed shell) |
 
 Additional stable helpers used by the renderer: `fb-title`, `fb-subtitle`,
 `fb-bubble-text`, `fb-card-title`, `fb-card-text`, `fb-caption`, `fb-list`.
@@ -766,9 +768,9 @@ Additional stable helpers used by the renderer: `fb-title`, `fb-subtitle`,
 
 ## Tools tab
 
-Each chatbot's **Tools** tab has four sections: Magic Link, QR Code, Chatbot
-Menu and Logs. Products are never stored here — Stripe is the source of
-products.
+Each chatbot's **Tools** tab has eight sections: Magic Link, QR Code, Chatbot
+Menu, Allowed Domains, Business Hours, Proactive Greeting, Export and Logs.
+Products are never stored here — Stripe is the source of products.
 
 ### Magic Link
 
@@ -814,6 +816,70 @@ products.
   Built-in actions post to `/api/chat/menu`; custom items reuse
   `/api/chat/click`.
 - Saved per bot in `Bot.menuConfig`.
+
+### Allowed Domains
+
+- A per-bot list of hostnames where the widget may run (`example.com`,
+  `*.example.com`). An empty list keeps the current behavior — allowed
+  everywhere — and shows a warning recommending that domains be set.
+- Enforced on the server for every widget request using the embedding page's
+  origin: config load, visit tracking, logo/launcher icon, chat history, chat
+  messages, button clicks, menu actions, realtime token and voice/audio uploads.
+  The widget passes the embedding page origin from `widget.js` / the chat iframe;
+  server-side `Origin`/`Referer` headers are checked too. Blocked requests return
+  a clear JSON error, and `widget.js` shows nothing at all when the config is
+  blocked.
+- `localhost` and our own preview, magic link and QR pages are always allowed.
+- Saved per bot in `Bot.allowedDomains`; not copied when duplicating a bot.
+
+### Business Hours
+
+- Time zone (IANA), opening hours per weekday with multiple ranges per day
+  (overnight ranges are supported), specific holiday dates closed, and an
+  optional offline message.
+- Outside opening hours the widget shows the offline message as a notice, and
+  **Talk to a human** / the Handoff node tells the visitor the team will reply
+  when open. Handoff still records the request, sets handoff mode and notifies
+  the owner (email includes an outside-hours note when applicable).
+- `{is_open}` is a read-only system variable with value `yes` or `no`, so flows
+  can branch with a Condition node.
+- Saved per bot in `Bot.businessHours`; copied when duplicating a bot.
+
+### Proactive Greeting
+
+- Optional short message shown in a small bubble above the launcher after X
+  seconds on the page (default 8), configured per bot in `Bot.proactiveGreeting`.
+- Optional page URL rules with **Contains** or **Equals**; with no rules the
+  greeting shows on every page, with rules it shows only when the current URL
+  matches any rule.
+- Shows once per visitor per day (stored in `localStorage` for that bot);
+  closing it hides it, and clicking it opens the widget.
+- Styled with the bot's theme and exposes the documented `.fb-greeting` class.
+  Copied when duplicating a bot.
+
+### Export
+
+- **Contacts CSV** (server-side `/api/chatbots/[id]/export/contacts`): all
+  contact fields, tags, created date, plus one column per custom attribute.
+- **Conversations CSV** (`/api/chatbots/[id]/export/conversations`): contact,
+  date, sender, message text and a transcript column for voice messages, with an
+  optional from/to date range filter.
+- Both downloads are generated on the server and only for the bot owner or an
+  admin. Test-chat contacts/messages are excluded.
+
+### Duplicate bot (Chatbots list)
+
+- The **Duplicate** action on each bot in the Chatbots list creates
+  `<name> (copy)` and starts it **inactive** (`Bot.active = false`; toggle
+  **Chatbot active** in Configurations to enable it).
+- Copies: configuration, style and custom CSS, flows with triggers/nodes and
+  drafts (flow references remapped), custom attributes and bot variables with
+  values, chatbot menu, business hours, proactive greeting and uploaded files
+  (files are copied and upload URLs in flows are rewritten).
+- Does not copy: contacts, conversations/messages, logs, API keys (AI,
+  ElevenLabs, Stripe), Stripe webhook, magic links or allowed domains. Test chat
+  and dashboard editing still work while inactive; public widget/chat requests
+  are blocked until active.
 
 ### Logs
 

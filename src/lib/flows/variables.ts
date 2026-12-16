@@ -72,6 +72,12 @@ export const SYSTEM_VARIABLES = [
     label: "Visitor country",
     description: "Country detected from the visitor's request, when known.",
   },
+  {
+    key: "is_open",
+    label: "Is open",
+    description:
+      "yes while the chatbot is inside its business hours, otherwise no.",
+  },
 ] as const;
 
 export type SystemVariableKey = (typeof SYSTEM_VARIABLES)[number]["key"];
@@ -255,6 +261,8 @@ export type VariableContext = {
   botVariables?: ReadonlyArray<{ key: string; value: string }>;
   /** In-memory values collected during this flow run. */
   flowVariables?: Record<string, unknown>;
+  /** Business-hours status for `{is_open}` (yes/no). Defaults to open. */
+  isOpen?: boolean;
   now?: Date;
 };
 
@@ -312,6 +320,7 @@ export function resolveVariables(context: VariableContext): Record<string, strin
     bot_name: context.botName,
     today: todayIso(context.now ?? new Date()),
     visitor_country: context.contact.country ?? "",
+    is_open: context.isOpen === false ? "no" : "yes",
     first_name: context.contact.firstName ?? "",
     last_name: context.contact.lastName ?? "",
     name: joinContactName(context.contact.firstName, context.contact.lastName),

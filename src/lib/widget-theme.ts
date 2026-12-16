@@ -98,6 +98,10 @@ export const WIDGET_CLASS_NAMES = [
   { name: "fb-send", description: "Send button" },
   { name: "fb-record", description: "Voice record button" },
   { name: "fb-launcher", description: "Floating launcher button (embed shell)" },
+  {
+    name: "fb-greeting",
+    description: "Proactive greeting bubble above the launcher (embed shell)",
+  },
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -223,7 +227,7 @@ function findBlockEnd(css: string, openIndex: number): number {
   return css.length;
 }
 
-const LAUNCHER_SELECTOR = /\.fb-launcher(?![\w-])/;
+const LAUNCHER_SELECTOR = /\.(?:fb-launcher|fb-greeting)(?![\w-])/;
 const GROUPING_AT_RULES = new Set([
   "media",
   "supports",
@@ -302,9 +306,9 @@ function scopeLauncherRules(css: string): string {
 }
 
 /**
- * Only the `.fb-launcher` rules from custom CSS, rewritten under `#fb-widget`
- * so they can safely style the embed shell on the host page without touching
- * anything else on the client's site.
+ * Only the `.fb-launcher` and `.fb-greeting` rules from custom CSS, rewritten
+ * under `#fb-widget` so they can safely style the embed shell on the host page
+ * without touching anything else on the client's site.
  */
 export function launcherCustomCss(input: unknown): string {
   const css = sanitizeCustomCss(input).replace(/\/\*[\s\S]*?\*\//g, "");

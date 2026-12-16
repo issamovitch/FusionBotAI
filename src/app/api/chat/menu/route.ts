@@ -1,7 +1,20 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import {
+  CHATBOT_INACTIVE_MESSAGE,
+  DOMAIN_BLOCKED_MESSAGE,
+  isEmbedAllowed,
+} from "@/lib/allowed-domains";
+import {
+  businessHoursStatus,
+  handoffMessageWithOfflineNotice,
+} from "@/lib/business-hours";
+import { logBotEvent } from "@/lib/bot-logs";
 import { db } from "@/lib/db";
+import { sendFlowEmail } from "@/lib/email";
+import { persistFlowMessages } from "@/lib/flows/messages";
+import { textPayload } from "@/lib/flows/message-payload";
 import { MENU_LABELS } from "@/lib/menu-config";
 import {
   broadcastConversationDeleted,
@@ -37,6 +50,7 @@ const requestSchema = z.object({
   botId: z.string().trim().min(1),
   visitorId: z.string().trim().min(1),
   channel: z.string().optional(),
+  embedOrigin: z.string().trim().max(300).optional(),
   action: z.enum(["restart", "clear", "handoff"]),
 });
 
@@ -74,9 +88,26 @@ export async function POST(request: Request) {
     where: {
       OR: [{ publicId: parsed.data.botId }, { id: parsed.data.botId }],
     },
-    select: { id: true },
+    select: {
+      id: true,
+      name: true,
+      active: true,
+      allowedDomains: true,
+      businessHours: true,
+      agency: { select: { email: true } },
+    },
   });
   if (!bot) return json({ error: "Chatbot not found." }, 404);
+  if (!bot.active) return json({ error: CHATBOT_INACTIVE_MESSAGE }, 403);
+  if (
+    !isEmbedAllowed({
+      allowedDomains: bot.allowedDomains,
+      request,
+      embedOrigin: parsed.data.embedOrigin ?? null,
+    })
+  ) {
+    return json({ error: DOMAIN_BLOCKED_MESSAGE }, 403);
+  }
 
   sweepRateLimits();
   const limit = rateLimit(
@@ -132,7 +163,14 @@ export async function POST(request: Request) {
       language,
       ...parsedAgent,
     },
-    select: { id: true, handoffAt: true },
+    select: {
+      id: true,
+      handoffAt: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      phone: true,
+    },
   });
 
   const action = parsed.data.action;
@@ -171,16 +209,69 @@ export async function POST(request: Request) {
       contactId: contact.id,
       message: clickEvent,
     });
+
+    const isOpen = businessHoursStatus(bot.businessHours, now).isOpen;
+    const notice = handoffMessageWithOfflineNotice("", isOpen);
+    const noticeEvents = notice
+      ? await persistFlowMessages({
+          botId: bot.id,
+          contactId: contact.id,
+          channel,
+          messages: [{ text: notice, payload: textPayload(notice) }],
+        })
+      : [];
+
     await broadcastHandoffChanged({
       botId: bot.id,
       contactId: contact.id,
       active: true,
     });
+
+    if (bot.agency?.email) {
+      const name =
+        [contact.firstName, contact.lastName].filter(Boolean).join(" ") ||
+        "A visitor";
+      try {
+        const sent = await sendFlowEmail({
+          to: bot.agency.email,
+          subject: `Conversation handed off — ${bot.name}`,
+          text: [
+            `${name} asked for a human in “${bot.name}”.`,
+            contact.email ? `Email: ${contact.email}` : "",
+            contact.phone ? `Phone: ${contact.phone}` : "",
+            isOpen
+              ? "The bot is paused for this visitor until a human replies."
+              : "Requested outside business hours — the team is currently offline. The bot is paused until a human replies.",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        });
+        if (!sent.delivered) {
+          await logBotEvent({
+            botId: bot.id,
+            type: "email",
+            level: "warning",
+            message:
+              "The handoff notification email was not sent because SMTP is not configured.",
+          });
+        }
+      } catch (error) {
+        await logBotEvent({
+          botId: bot.id,
+          type: "email",
+          message: `Could not send the handoff notification email: ${
+            error instanceof Error ? error.message : "unknown error"
+          }`,
+          contactId: contact.id,
+        });
+      }
+    }
+
     return json({
       ok: true,
       contactId: contact.id,
       handoff: true,
-      messages: [clickEvent],
+      messages: [clickEvent, ...noticeEvents],
     });
   }
 

@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 
+import {
+  CHATBOT_INACTIVE_MESSAGE,
+  DOMAIN_BLOCKED_MESSAGE,
+  isEmbedAllowed,
+} from "@/lib/allowed-domains";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -12,13 +17,39 @@ const CORS_HEADERS = {
 type Params = { params: Promise<{ publicId: string }> };
 
 /** Serves the uploaded launcher icon so its data URL stays out of page HTML. */
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const { publicId } = await params;
+  const embedOrigin = new URL(request.url).searchParams.get("embedOrigin");
 
   const bot = await db.bot.findFirst({
     where: { OR: [{ publicId }, { id: publicId }] },
-    select: { launcherIconUrl: true },
+    select: {
+      launcherIconUrl: true,
+      active: true,
+      allowedDomains: true,
+    },
   });
+
+  if (bot) {
+    if (!bot.active) {
+      return NextResponse.json(
+        { error: CHATBOT_INACTIVE_MESSAGE },
+        { status: 403, headers: CORS_HEADERS },
+      );
+    }
+    if (
+      !isEmbedAllowed({
+        allowedDomains: bot.allowedDomains,
+        request,
+        embedOrigin,
+      })
+    ) {
+      return NextResponse.json(
+        { error: DOMAIN_BLOCKED_MESSAGE },
+        { status: 403, headers: CORS_HEADERS },
+      );
+    }
+  }
 
   const value = bot?.launcherIconUrl ?? "";
   const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(value);

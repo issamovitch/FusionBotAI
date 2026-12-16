@@ -172,6 +172,8 @@ export function ChatPage({
   embed = false,
   preview = false,
   visitorId,
+  embedOrigin = null,
+  offlineMessage = "",
 }: {
   bot: PublicChatbot;
   publicId: string;
@@ -180,6 +182,10 @@ export function ChatPage({
   /** Style tab preview: sample thread, live theme messages, no network. */
   preview?: boolean;
   visitorId?: string | null;
+  /** Origin of the page hosting the widget iframe (allowed-domains check). */
+  embedOrigin?: string | null;
+  /** Optional business-hours message shown while the team is offline. */
+  offlineMessage?: string;
 }) {
   const [theme, setTheme] = useState<WidgetTheme>(() =>
     normalizeWidgetTheme(initialTheme),
@@ -199,6 +205,10 @@ export function ChatPage({
   const [visitor] = useState<string | null>(() =>
     visitorId ?? (typeof window === "undefined" ? null : localVisitorId()),
   );
+  const [fallbackOrigin] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : window.location.origin,
+  );
+  const sourceOrigin = embedOrigin ?? fallbackOrigin;
   const [contactId, setContactId] = useState<string | null>(null);
   const [handedOff, setHandedOff] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -229,6 +239,9 @@ export function ChatPage({
   const menu = useMemo(() => normalizeMenuConfig(bot.menu), [bot.menu]);
   const menuVisible = menuHasEntries(menu);
   const builtInItems = useMemo(() => enabledBuiltIns(menu), [menu]);
+  const originParam = sourceOrigin
+    ? `&embedOrigin=${encodeURIComponent(sourceOrigin)}`
+    : "";
 
   useStickToBottom(listRef, contentRef);
 
@@ -312,7 +325,7 @@ export function ChatPage({
     fetch(
       `/api/chat?botId=${encodeURIComponent(publicId)}&visitorId=${encodeURIComponent(
         visitor,
-      )}&channel=web`,
+      )}&channel=web${originParam}`,
     )
       .then((response) => (response.ok ? response.json() : null))
       .then(
@@ -356,7 +369,7 @@ export function ChatPage({
     return () => {
       cancelled = true;
     };
-  }, [preview, publicId, visitor]);
+  }, [preview, publicId, visitor, originParam]);
 
   function applyIncoming(message: RealtimeMessage) {
     if (
@@ -398,7 +411,9 @@ export function ChatPage({
       !preview && visitor
         ? `/api/realtime/visitor?botId=${encodeURIComponent(
             publicId,
-          )}&visitorId=${encodeURIComponent(visitor)}&channel=web`
+          )}&visitorId=${encodeURIComponent(
+            visitor,
+          )}&channel=web${originParam}`
         : null,
     enabled: !preview && Boolean(visitor && contactId),
     onEvent: (event) => {
@@ -627,6 +642,7 @@ export function ChatPage({
       form.append("channel", "web");
       form.append("clientId", clientId);
       form.append("duration", String(duration));
+      if (sourceOrigin) form.append("embedOrigin", sourceOrigin);
       form.append("audio", localFile);
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -709,6 +725,7 @@ export function ChatPage({
           botId: publicId,
           visitorId: visitor,
           channel: "web",
+          ...(sourceOrigin ? { embedOrigin: sourceOrigin } : {}),
           action,
         }),
       });
@@ -791,6 +808,7 @@ export function ChatPage({
           message: text,
           channel: "web",
           clientId,
+          ...(sourceOrigin ? { embedOrigin: sourceOrigin } : {}),
         }),
       });
       const data = (await response.json().catch(() => ({}))) as {
@@ -863,6 +881,7 @@ export function ChatPage({
           label: button.label,
           action: button.action,
           ...(button.save ? { save: button.save } : {}),
+          ...(sourceOrigin ? { embedOrigin: sourceOrigin } : {}),
         }),
       });
       const data = (await response.json().catch(() => ({}))) as {
@@ -1023,6 +1042,12 @@ export function ChatPage({
           )}
         </div>
       </header>
+
+      {offlineMessage ? (
+        <p className="fb-notice shrink-0 border-b px-4 py-2 text-[11px] leading-relaxed">
+          {offlineMessage}
+        </p>
+      ) : null}
 
       <div
         ref={listRef}

@@ -352,10 +352,17 @@ export function ChatbotView({
             <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">
               Chatbot: {bot.name}
             </h1>
-            <span
-              className={`mt-1 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${STATUS_BADGES[bot.status]}`}
-            >
-              {STATUS_LABELS[bot.status]}
+            <span className="mt-1 flex flex-wrap items-center gap-1.5">
+              <span
+                className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${STATUS_BADGES[bot.status]}`}
+              >
+                {STATUS_LABELS[bot.status]}
+              </span>
+              {!bot.active ? (
+                <span className="inline-flex rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-600 ring-1 ring-zinc-200">
+                  Inactive
+                </span>
+              ) : null}
             </span>
           </div>
         </div>
@@ -572,6 +579,7 @@ type ConfigForm = {
   temperature: number;
   maxOutputTokens: number;
   messageHistoryLength: number;
+  active: boolean;
 };
 
 const DEFAULT_INSTRUCTIONS = "<p>You are a helpful Assistant.</p>";
@@ -589,6 +597,7 @@ function toForm(chatbot: ChatbotRow): ConfigForm {
     temperature: chatbot.temperature,
     maxOutputTokens: chatbot.maxOutputTokens,
     messageHistoryLength: chatbot.messageHistoryLength,
+    active: chatbot.active,
   };
 }
 
@@ -716,6 +725,25 @@ function ConfigurationsPanel({
           </p>
         </div>
       )}
+
+      <label className="flex items-start gap-3 rounded-xl border border-zinc-200 bg-zinc-50/60 px-4 py-3">
+        <input
+          type="checkbox"
+          checked={form.active}
+          onChange={(event) => update("active", event.target.checked)}
+          className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-brand-600"
+        />
+        <span>
+          <span className="block text-sm font-semibold text-zinc-800">
+            Chatbot active
+          </span>
+          <span className="mt-0.5 block text-xs leading-relaxed text-zinc-500">
+            Inactive chatbots do not load in the public widget, magic links or
+            chat pages. Dashboard test chat still works. Duplicated chatbots
+            start inactive.
+          </span>
+        </span>
+      </label>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <label className="block">

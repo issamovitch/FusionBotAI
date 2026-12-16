@@ -1,5 +1,6 @@
 import "server-only";
 
+import { businessHoursStatus } from "@/lib/business-hours";
 import { db } from "@/lib/db";
 import {
   contactFieldPatch,
@@ -44,6 +45,8 @@ export type FlowRuntime = {
   botVariables: RuntimeBotVariable[];
   /** Run-scoped values. */
   flowVariables: Record<string, unknown>;
+  /** Business-hours result exposed as `{is_open}` (yes/no). */
+  isOpen: boolean;
   now: Date;
   /** Test chat must never send real email or create real checkouts. */
   isTest: boolean;
@@ -66,7 +69,8 @@ export async function loadFlowRuntime({
   contact: RuntimeContact;
   isTest?: boolean;
 }): Promise<FlowRuntime> {
-  const [attributes, botVariables] = await Promise.all([
+  const now = new Date();
+  const [attributes, botVariables, botSettings] = await Promise.all([
     db.contactAttribute.findMany({
       where: { botId },
       orderBy: { createdAt: "asc" },
@@ -86,6 +90,10 @@ export async function loadFlowRuntime({
       orderBy: { createdAt: "asc" },
       select: { id: true, key: true, name: true, value: true },
     }),
+    db.bot.findUnique({
+      where: { id: botId },
+      select: { businessHours: true },
+    }),
   ]);
 
   return {
@@ -102,7 +110,8 @@ export async function loadFlowRuntime({
     })),
     botVariables,
     flowVariables: {},
-    now: new Date(),
+    isOpen: businessHoursStatus(botSettings?.businessHours, now).isOpen,
+    now,
     isTest,
     contactUpdated: false,
   };
@@ -115,6 +124,7 @@ export function runtimeVariables(runtime: FlowRuntime): Record<string, string> {
     attributes: runtime.attributes,
     botVariables: runtime.botVariables,
     flowVariables: runtime.flowVariables,
+    isOpen: runtime.isOpen,
     now: runtime.now,
   };
   return resolveVariables(context);

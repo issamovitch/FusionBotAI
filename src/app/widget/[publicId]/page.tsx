@@ -18,9 +18,9 @@ export default async function WidgetLauncherPage(
 
   const bot = await db.bot.findFirst({
     where: { OR: [{ publicId }, { id: publicId }] },
-    select: { id: true, publicId: true, name: true },
+    select: { id: true, publicId: true, name: true, active: true },
   });
-  if (!bot) notFound();
+  if (!bot || !bot.active) notFound();
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-zinc-50 to-zinc-100 px-6 py-16">

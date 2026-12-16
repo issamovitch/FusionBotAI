@@ -2,12 +2,18 @@
 
 import { useState } from "react";
 
+import { AllowedDomainsTool } from "@/components/chatbots/tools/allowed-domains-tool";
+import { BusinessHoursTool } from "@/components/chatbots/tools/business-hours-tool";
+import { ExportTool } from "@/components/chatbots/tools/export-tool";
 import { LogsTool } from "@/components/chatbots/tools/logs-tool";
 import { MagicLinksTool } from "@/components/chatbots/tools/magic-links-tool";
 import { MenuTool } from "@/components/chatbots/tools/menu-tool";
+import { ProactiveGreetingTool } from "@/components/chatbots/tools/proactive-greeting-tool";
 import { QrCodeTool } from "@/components/chatbots/tools/qr-code-tool";
 import type { ChatbotRow } from "@/lib/chatbots";
+import type { BusinessHoursConfig } from "@/lib/business-hours";
 import type { BotMenuConfig } from "@/lib/menu-config";
+import type { ProactiveGreetingConfig } from "@/lib/proactive-greeting";
 
 const SECTIONS = [
   {
@@ -32,6 +38,34 @@ const SECTIONS = [
       "Choose what visitors see in the widget header menu. Custom items open a link or run a flow.",
   },
   {
+    id: "allowed-domains",
+    label: "Allowed Domains",
+    title: "Allowed Domains",
+    description:
+      "Limit the websites where this chatbot's widget may run. The server checks these domains on every widget request.",
+  },
+  {
+    id: "business-hours",
+    label: "Business Hours",
+    title: "Business Hours",
+    description:
+      "Set opening hours, holidays and an optional offline message. Flows can branch on {is_open}.",
+  },
+  {
+    id: "proactive-greeting",
+    label: "Proactive Greeting",
+    title: "Proactive Greeting",
+    description:
+      "Show a short greeting bubble above the launcher after a delay, optionally only on matching pages.",
+  },
+  {
+    id: "export",
+    label: "Export",
+    title: "Export",
+    description:
+      "Download this chatbot's contacts or conversations as CSV files generated on the server.",
+  },
+  {
     id: "logs",
     label: "Logs",
     title: "Logs",
@@ -54,6 +88,18 @@ export function ToolsPanel({
 
   function handleMenuSaved(menu: BotMenuConfig) {
     onSaved?.({ ...chatbot, menu });
+  }
+
+  function handleDomainsSaved(allowedDomains: string[]) {
+    onSaved?.({ ...chatbot, allowedDomains });
+  }
+
+  function handleBusinessHoursSaved(businessHours: BusinessHoursConfig) {
+    onSaved?.({ ...chatbot, businessHours });
+  }
+
+  function handleGreetingSaved(proactiveGreeting: ProactiveGreetingConfig) {
+    onSaved?.({ ...chatbot, proactiveGreeting });
   }
 
   return (
@@ -112,6 +158,28 @@ export function ToolsPanel({
             onSaved={handleMenuSaved}
           />
         ) : null}
+        {section === "allowed-domains" ? (
+          <AllowedDomainsTool
+            botId={chatbot.id}
+            initialDomains={chatbot.allowedDomains}
+            onSaved={handleDomainsSaved}
+          />
+        ) : null}
+        {section === "business-hours" ? (
+          <BusinessHoursTool
+            botId={chatbot.id}
+            initialConfig={chatbot.businessHours}
+            onSaved={handleBusinessHoursSaved}
+          />
+        ) : null}
+        {section === "proactive-greeting" ? (
+          <ProactiveGreetingTool
+            botId={chatbot.id}
+            initialGreeting={chatbot.proactiveGreeting}
+            onSaved={handleGreetingSaved}
+          />
+        ) : null}
+        {section === "export" ? <ExportTool botId={chatbot.id} /> : null}
         {section === "logs" ? <LogsTool botId={chatbot.id} /> : null}
       </section>
     </div>

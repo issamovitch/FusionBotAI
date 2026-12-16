@@ -152,6 +152,14 @@ model Bot {
   messageHistoryLength Int     @default(20)
   /// Widget header menu: built-in switches + ordered custom items.
   menuConfig           Json    @default("{}")
+  /// Public widget/chat availability. Duplicated bots start inactive.
+  active               Boolean @default(true)
+  /// Hostnames where the widget may run; empty list means everywhere.
+  allowedDomains       String[] @default([])
+  /// Business hours, holidays and optional offline message.
+  businessHours        Json    @default("{}")
+  /// Proactive greeting bubble settings for the embed launcher.
+  proactiveGreeting    Json    @default("{}")
 
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt

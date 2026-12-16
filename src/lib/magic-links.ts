@@ -129,10 +129,10 @@ export async function resolveMagicLink(token: string): Promise<{
       botId: true,
       targetUrl: true,
       token: true,
-      bot: { select: { id: true, publicId: true, name: true } },
+      bot: { select: { id: true, publicId: true, name: true, active: true } },
     },
   });
-  if (!link) return null;
+  if (!link || !link.bot.active) return null;
   if (
     !verifyMagicLinkSignature({
       token: link.token,

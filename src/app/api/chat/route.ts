@@ -1,6 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 
+import {
+  CHATBOT_INACTIVE_MESSAGE,
+  DOMAIN_BLOCKED_MESSAGE,
+  isEmbedAllowed,
+} from "@/lib/allowed-domains";
 import { db } from "@/lib/db";
 import { describeAiFailure, resolveBotAi } from "@/lib/ai/bot";
 import { logBotEvent } from "@/lib/bot-logs";
@@ -87,9 +92,19 @@ export async function GET(request: Request) {
 
   const bot = await db.bot.findFirst({
     where: { OR: [{ publicId: botKey }, { id: botKey }] },
-    select: { id: true },
+    select: { id: true, active: true, allowedDomains: true },
   });
   if (!bot) return json({ error: "Chatbot not found." }, 404);
+  if (!bot.active) return json({ error: CHATBOT_INACTIVE_MESSAGE }, 403);
+  if (
+    !isEmbedAllowed({
+      allowedDomains: bot.allowedDomains,
+      request,
+      embedOrigin: url.searchParams.get("embedOrigin"),
+    })
+  ) {
+    return json({ error: DOMAIN_BLOCKED_MESSAGE }, 403);
+  }
 
   const contact = await db.contact.findFirst({
     where: { botId: bot.id, channel, visitorId },
@@ -139,6 +154,7 @@ export async function POST(request: Request) {
     message?: unknown;
     channel?: unknown;
     clientId?: unknown;
+    embedOrigin?: unknown;
   };
   let voiceFile: File | null = null;
   let voiceDuration: number | undefined;
@@ -159,6 +175,7 @@ export async function POST(request: Request) {
       visitorId: field("visitorId"),
       channel: field("channel"),
       clientId: field("clientId"),
+      embedOrigin: field("embedOrigin"),
       message: "",
     };
     const audio = form.get("audio");
@@ -230,10 +247,23 @@ export async function POST(request: Request) {
       elevenlabsVoiceId: true,
       elevenlabsTtsEnabled: true,
       elevenlabsSttEnabled: true,
+      active: true,
+      allowedDomains: true,
       agency: { select: { email: true } },
     },
   });
   if (!bot) return json({ error: "Chatbot not found." }, 404);
+  if (!bot.active) return json({ error: CHATBOT_INACTIVE_MESSAGE }, 403);
+  if (
+    !isEmbedAllowed({
+      allowedDomains: bot.allowedDomains,
+      request,
+      embedOrigin:
+        typeof payload.embedOrigin === "string" ? payload.embedOrigin : null,
+    })
+  ) {
+    return json({ error: DOMAIN_BLOCKED_MESSAGE }, 403);
+  }
   if (voiceFile && !bot.elevenlabsSttEnabled) {
     return json({ error: "Voice messages are not enabled." }, 400);
   }
@@ -706,6 +736,7 @@ export async function DELETE(request: Request) {
     botId?: unknown;
     visitorId?: unknown;
     channel?: unknown;
+    embedOrigin?: unknown;
   };
   const botKey = typeof payload.botId === "string" ? payload.botId.trim() : "";
   const visitorId =
@@ -720,9 +751,20 @@ export async function DELETE(request: Request) {
 
   const bot = await db.bot.findFirst({
     where: { OR: [{ publicId: botKey }, { id: botKey }] },
-    select: { id: true },
+    select: { id: true, active: true, allowedDomains: true },
   });
   if (!bot) return json({ error: "Chatbot not found." }, 404);
+  if (!bot.active) return json({ error: CHATBOT_INACTIVE_MESSAGE }, 403);
+  if (
+    !isEmbedAllowed({
+      allowedDomains: bot.allowedDomains,
+      request,
+      embedOrigin:
+        typeof payload.embedOrigin === "string" ? payload.embedOrigin : null,
+    })
+  ) {
+    return json({ error: DOMAIN_BLOCKED_MESSAGE }, 403);
+  }
 
   const contact = await db.contact.findFirst({
     where: { botId: bot.id, channel, visitorId },

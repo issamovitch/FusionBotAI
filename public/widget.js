@@ -7,6 +7,9 @@
  * opened directly. Here we only render a circular launcher and load that page
  * in an iframe the first time the widget is opened. Open/closed state is kept
  * in localStorage, per chatbot.
+ *
+ * The server enforces allowed domains; a blocked config request makes the
+ * widget show nothing at all.
  */
 (function () {
   "use strict";
@@ -32,6 +35,7 @@
   } catch {
     origin = window.location.origin;
   }
+  var pageOrigin = window.location.origin;
 
   var storageKey = "fusionbot:" + botId + ":open";
   var isOpen = false;
@@ -77,7 +81,6 @@
           typeof saved.t === "number" &&
           Date.now() - saved.t < YEAR_MS
         ) {
-          // Refresh the timestamp: the year only counts from the last visit.
           try {
             window.localStorage.setItem(
               VISITOR_KEY,
@@ -106,7 +109,6 @@
   }
 
   var visitorId = readVisitorId();
-  // Exposed so future chat requests can send the same visitorId.
   window.__fusionbotVisitorId = visitorId;
 
   function postVisit() {
@@ -115,7 +117,11 @@
       {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ visitorId: visitorId, channel: "web" }),
+        body: JSON.stringify({
+          visitorId: visitorId,
+          channel: "web",
+          embedOrigin: pageOrigin,
+        }),
         keepalive: true,
       },
     )
@@ -139,26 +145,40 @@
     ".fb-launcher:focus-visible{outline:3px solid rgba(255,255,255,.85);outline-offset:3px}",
     ".fb-launcher-icon{display:flex;align-items:center;justify-content:center;color:#fff}",
     ".fb-launcher-logo{position:absolute;inset:0;width:100%;height:100%;border-radius:var(--fb-launcher-radius,999px);object-fit:cover;pointer-events:none}",
+    ".fb-greeting{position:absolute;right:0;bottom:76px;display:none;align-items:flex-start;gap:6px;max-width:260px;padding:10px 8px 10px 12px;border-radius:var(--fb-bubble-radius,16px);background:var(--fb-panel-bg,#fff);color:var(--fb-panel-text,#18181b);border:1px solid var(--fb-panel-border,#e4e4e7);box-shadow:0 12px 30px -12px rgba(15,23,42,.35);font-size:13px;line-height:1.4;opacity:0;transform:translateY(6px);transition:opacity .18s ease,transform .18s ease}",
+    ".fb-greeting.fb-show{display:flex;opacity:1;transform:translateY(0)}",
+    "#fb-widget.fb-left .fb-greeting{right:auto;left:0}",
+    ".fb-greeting-text{flex:1;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;white-space:pre-wrap}",
+    ".fb-greeting-text:hover{text-decoration:underline}",
+    ".fb-greeting-close{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:20px;height:20px;margin:-2px 0 0;padding:0;border:0;border-radius:999px;background:transparent;color:inherit;opacity:.55;cursor:pointer}",
+    ".fb-greeting-close:hover{opacity:1;background:rgba(127,127,127,.15)}",
     ".fb-panel{position:absolute;right:0;bottom:84px;width:var(--fb-panel-w,400px);height:var(--fb-panel-h,620px);max-width:calc(100vw - 40px);max-height:calc(100vh - 130px);overflow:hidden;border-radius:var(--fb-panel-radius,18px);background:var(--fb-panel-bg,#fff);border:1px solid var(--fb-panel-border,#e4e4e7);box-shadow:0 28px 70px -24px rgba(15,23,42,.4);opacity:0;visibility:hidden;transform:translateY(14px) scale(.985);transition:opacity .18s ease,transform .18s ease,visibility .18s}",
     "#fb-widget.fb-left .fb-panel{right:auto;left:0}",
     ".fb-panel.fb-open{opacity:1;visibility:visible;transform:translateY(0) scale(1)}",
     ".fb-frame{display:block;width:100%;height:100%;border:0;background:var(--fb-panel-bg,#fff)}",
-    "@media (max-width:520px){#fb-widget{right:16px;bottom:16px}#fb-widget.fb-left{right:auto;left:16px}.fb-panel{position:fixed;inset:0;width:auto;height:100%;max-width:none;max-height:none;border:0;border-radius:0}#fb-widget.fb-left .fb-panel{right:0;left:0}#fb-widget.fb-is-open .fb-launcher{display:none}}",
-    "@media (prefers-reduced-motion:reduce){.fb-launcher,.fb-panel{transition:none}}",
+    "@media (max-width:520px){#fb-widget{right:16px;bottom:16px}#fb-widget.fb-left{right:auto;left:16px}.fb-panel{position:fixed;inset:0;width:auto;height:100%;max-width:none;max-height:none;border:0;border-radius:0}#fb-widget.fb-left .fb-panel{right:0;left:0}#fb-widget.fb-is-open .fb-launcher{display:none}.fb-greeting{bottom:84px;max-width:calc(100vw - 32px)}}",
+    "@media (prefers-reduced-motion:reduce){.fb-launcher,.fb-panel,.fb-greeting{transition:none}}",
   ].join("");
 
   var style = document.createElement("style");
   style.textContent = CSS;
 
   // Host-page rules extracted from the bot's custom CSS for `.fb-launcher`
-  // only, already scoped under `#fb-widget` by the server. Kept in a separate
-  // style element appended after the base styles so custom rules win.
+  // and `.fb-greeting` only, scoped under `#fb-widget` by the server.
   var launcherStyle = document.createElement("style");
 
   var root = document.createElement("div");
   root.id = "fb-widget";
   root.innerHTML =
     '<section class="fb-panel" role="dialog" aria-label="Chat"></section>' +
+    '<div class="fb-greeting" role="status" aria-live="polite">' +
+    '<button class="fb-greeting-text" type="button"></button>' +
+    '<button class="fb-greeting-close" type="button" aria-label="Close greeting">' +
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+    '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' +
+    "</svg>" +
+    "</button>" +
+    "</div>" +
     '<button class="fb-launcher" type="button" aria-label="Open chat" aria-expanded="false">' +
     '<span class="fb-launcher-icon" aria-hidden="true">' +
     '<svg width="28" height="28" viewBox="0 0 24 24" fill="none">' +
@@ -171,14 +191,49 @@
   var panel = root.querySelector(".fb-panel");
   var launcher = root.querySelector(".fb-launcher");
   var icon = root.querySelector(".fb-launcher-icon");
+  var greetingEl = root.querySelector(".fb-greeting");
+  var greetingText = root.querySelector(".fb-greeting-text");
+  var greetingClose = root.querySelector(".fb-greeting-close");
   var frame = null;
 
+  var mounted = false;
+  var blocked = false;
+  var greetingConfig = null;
+  var greetingTimer = null;
+  var greetingShown = false;
+
+  function mount() {
+    if (mounted || blocked) return;
+    var head = document.head || document.documentElement;
+    head.appendChild(style);
+    head.appendChild(launcherStyle);
+    (document.body || document.documentElement).appendChild(root);
+    mounted = true;
+  }
+
+  function blockWidget() {
+    if (greetingTimer) {
+      window.clearTimeout(greetingTimer);
+      greetingTimer = null;
+    }
+    greetingEl.classList.remove("fb-show");
+    if (root.parentNode) root.parentNode.removeChild(root);
+    if (style.parentNode) style.parentNode.removeChild(style);
+    if (launcherStyle.parentNode) launcherStyle.parentNode.removeChild(launcherStyle);
+  }
+
+  function hideGreeting() {
+    greetingEl.classList.remove("fb-show");
+  }
+
   function setOpen(open) {
+    if (blocked) return;
     isOpen = open;
     root.classList.toggle("fb-is-open", open);
     panel.classList.toggle("fb-open", open);
     panel.setAttribute("aria-hidden", open ? "false" : "true");
     launcher.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) hideGreeting();
 
     if (open && !frame) {
       frame = document.createElement("iframe");
@@ -190,7 +245,9 @@
         "/chatbot/" +
         encodeURIComponent(botId) +
         "?embed=1&vid=" +
-        encodeURIComponent(visitorId);
+        encodeURIComponent(visitorId) +
+        "&host=" +
+        encodeURIComponent(pageOrigin);
       panel.appendChild(frame);
     }
 
@@ -201,14 +258,124 @@
     }
   }
 
+  function openWidget() {
+    setOpen(true);
+    // Re-read the theme so a Style tab save shows up without a page reload.
+    void loadConfig();
+    postVisit();
+  }
+
   launcher.addEventListener("click", function () {
-    var willOpen = !isOpen;
-    setOpen(willOpen);
-    if (willOpen) {
-      // Re-read the theme so a Style tab save shows up without a page reload.
-      loadConfig();
-      postVisit();
+    if (blocked) return;
+    if (isOpen) {
+      setOpen(false);
+    } else {
+      openWidget();
     }
+  });
+
+  function todayKey() {
+    var now = new Date();
+    return (
+      now.getFullYear() +
+      "-" +
+      String(now.getMonth() + 1).padStart(2, "0") +
+      "-" +
+      String(now.getDate()).padStart(2, "0")
+    );
+  }
+
+  function greetingSeenKey() {
+    return "fusionbot:" + botId + ":greeting";
+  }
+
+  function greetedToday() {
+    try {
+      return window.localStorage.getItem(greetingSeenKey()) === todayKey();
+    } catch {
+      return false;
+    }
+  }
+
+  function markGreeted() {
+    try {
+      window.localStorage.setItem(greetingSeenKey(), todayKey());
+    } catch {
+      /* storage can be blocked; it simply shows again on the next page load */
+    }
+  }
+
+  function pageMatchesRules(rules) {
+    if (!Array.isArray(rules) || rules.length === 0) return true;
+    var href = window.location.href;
+    var path =
+      window.location.pathname +
+      window.location.search +
+      window.location.hash;
+    var pathname = window.location.pathname;
+    function normalize(value) {
+      var trimmed = String(value || "").replace(/\/+$/, "");
+      return trimmed || "/";
+    }
+    return rules.some(function (rule) {
+      if (!rule || typeof rule.value !== "string") return false;
+      var value = rule.value.trim();
+      if (!value) return false;
+      if (rule.match === "equals") {
+        return (
+          href === value ||
+          path === value ||
+          pathname === value ||
+          normalize(path) === normalize(value) ||
+          normalize(pathname) === normalize(value)
+        );
+      }
+      return (
+        href.indexOf(value) !== -1 ||
+        path.indexOf(value) !== -1 ||
+        pathname.indexOf(value) !== -1
+      );
+    });
+  }
+
+  function scheduleGreeting(greeting) {
+    greetingConfig = greeting || null;
+    if (!greeting || greeting.enabled !== true) return;
+    if (typeof greeting.message !== "string" || !greeting.message.trim()) {
+      return;
+    }
+    if (blocked || greetingShown || isOpen || greetingTimer) return;
+    if (greetedToday() || !pageMatchesRules(greeting.urlRules)) return;
+
+    var delay = Number(greeting.delaySeconds);
+    if (!isFinite(delay) || delay < 1) delay = 8;
+
+    greetingTimer = window.setTimeout(function () {
+      greetingTimer = null;
+      if (blocked || isOpen || greetingShown || greetedToday()) return;
+      if (
+        !greetingConfig ||
+        !pageMatchesRules(greetingConfig.urlRules)
+      ) {
+        return;
+      }
+      greetingText.textContent = greetingConfig.message.trim();
+      greetingEl.classList.add("fb-show");
+      greetingShown = true;
+      markGreeted();
+    }, delay * 1000);
+  }
+
+  greetingText.addEventListener("click", function () {
+    if (blocked) return;
+    hideGreeting();
+    openWidget();
+  });
+
+  greetingClose.addEventListener("click", function (event) {
+    event.stopPropagation();
+    hideGreeting();
+    if (mounted) launcher.focus();
   });
 
   document.addEventListener("keydown", function (event) {
@@ -219,17 +386,9 @@
     if (event.origin !== origin) return;
     if (event.data && event.data.type === "fusionbot:close") {
       setOpen(false);
-      launcher.focus();
+      if (mounted) launcher.focus();
     }
   });
-
-  var head = document.head || document.documentElement;
-  head.appendChild(style);
-  head.appendChild(launcherStyle);
-  (document.body || document.documentElement).appendChild(root);
-  panel.setAttribute("aria-hidden", isOpen ? "false" : "true");
-
-  postVisit();
 
   // The launcher stays invisible until we know which logo to show, so the
   // default icon never flashes before the chatbot's own logo.
@@ -268,7 +427,7 @@
     large: [460, 720],
   };
 
-  /** Applies the Style tab theme to the launcher and panel shell. */
+  /** Applies the Style tab theme to the launcher, greeting and panel shell. */
   function applyTheme(bot) {
     var theme = (bot && bot.theme) || {};
     var accent = theme.color || (bot && bot.color) || "#4f46e5";
@@ -291,6 +450,10 @@
       "--fb-launcher-radius",
       rounded ? "999px" : "12px",
     );
+    root.style.setProperty(
+      "--fb-bubble-radius",
+      rounded ? "16px" : "0px",
+    );
 
     var size =
       PANEL_SIZES[theme.size] || PANEL_SIZES.normal;
@@ -299,6 +462,7 @@
 
     var dark = theme.mode === "dark";
     root.style.setProperty("--fb-panel-bg", dark ? "#18181b" : "#ffffff");
+    root.style.setProperty("--fb-panel-text", dark ? "#f4f4f5" : "#18181b");
     root.style.setProperty(
       "--fb-panel-border",
       dark ? "#3f3f46" : "#e4e4e7",
@@ -310,40 +474,60 @@
   }
 
   function loadConfig() {
-    fetch(
+    var url =
       origin +
-        "/api/widget/" +
-        encodeURIComponent(botId) +
-        "?_=" +
-        Date.now(),
-      {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-      },
-    )
+      "/api/widget/" +
+      encodeURIComponent(botId) +
+      "?embedOrigin=" +
+      encodeURIComponent(pageOrigin) +
+      "&_=" +
+      Date.now();
+    return fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
       .then(function (response) {
+        if (response.status === 403 || response.status === 404) {
+          var blockedError = new Error("blocked");
+          blockedError.blocked = true;
+          throw blockedError;
+        }
         if (!response.ok) throw new Error("config");
         return response.json();
       })
       .then(function (data) {
+        if (blocked) return false;
+        mount();
         applyTheme(data && data.bot);
+        scheduleGreeting(data && data.bot && data.bot.greeting);
+        return true;
       })
-      .catch(function () {
+      .catch(function (error) {
+        if (error && error.blocked) {
+          blocked = true;
+          blockWidget();
+          return false;
+        }
+        if (blocked) return false;
         console.warn("[FusionBot] Could not load the chatbot config.");
+        mount();
         showLogo(DEFAULT_LOGO);
+        return false;
       });
   }
 
-  loadConfig();
+  loadConfig().then(function () {
+    if (blocked) return;
+    postVisit();
+    if (isOpen) {
+      // Restore the previous state, but do not override a user who closed it.
+      setOpen(true);
+    }
+  });
 
   // Never leave the launcher hidden if the config request hangs.
   window.setTimeout(function () {
-    if (!revealed) showLogo(logo.src || DEFAULT_LOGO);
+    if (!blocked && mounted && !revealed) showLogo(logo.src || DEFAULT_LOGO);
   }, 2000);
-
-  if (isOpen) {
-    // Restore the previous state, but do not override a user who closed it.
-    setOpen(true);
-  }
 })();

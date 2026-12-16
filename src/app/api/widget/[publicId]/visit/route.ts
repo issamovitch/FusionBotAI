@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 
+import {
+  CHATBOT_INACTIVE_MESSAGE,
+  DOMAIN_BLOCKED_MESSAGE,
+  isEmbedAllowed,
+} from "@/lib/allowed-domains";
 import { db } from "@/lib/db";
 import {
   clientCountry,
@@ -43,10 +48,16 @@ export async function POST(request: Request, { params }: Params) {
     );
   }
 
-  const payload = (body ?? {}) as { visitorId?: unknown; channel?: unknown };
+  const payload = (body ?? {}) as {
+    visitorId?: unknown;
+    channel?: unknown;
+    embedOrigin?: unknown;
+  };
   const visitorId =
     typeof payload.visitorId === "string" ? payload.visitorId.trim() : "";
   const channel = normalizeChannel(payload.channel);
+  const embedOrigin =
+    typeof payload.embedOrigin === "string" ? payload.embedOrigin : null;
 
   // "test" is reserved for the dashboard test chat.
   if (channel === "test") {
@@ -65,13 +76,31 @@ export async function POST(request: Request, { params }: Params) {
 
   const bot = await db.bot.findFirst({
     where: { OR: [{ publicId }, { id: publicId }] },
-    select: { id: true },
+    select: { id: true, active: true, allowedDomains: true },
   });
 
   if (!bot) {
     return NextResponse.json(
       { error: "Chatbot not found" },
       { status: 404, headers: CORS_HEADERS },
+    );
+  }
+  if (!bot.active) {
+    return NextResponse.json(
+      { error: CHATBOT_INACTIVE_MESSAGE },
+      { status: 403, headers: CORS_HEADERS },
+    );
+  }
+  if (
+    !isEmbedAllowed({
+      allowedDomains: bot.allowedDomains,
+      request,
+      embedOrigin,
+    })
+  ) {
+    return NextResponse.json(
+      { error: DOMAIN_BLOCKED_MESSAGE },
+      { status: 403, headers: CORS_HEADERS },
     );
   }
 

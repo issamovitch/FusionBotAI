@@ -3,6 +3,7 @@ import "server-only";
 import type { AiService } from "@/lib/ai/service";
 import type { AiHistoryMessage } from "@/lib/ai/types";
 import { logBotEvent } from "@/lib/bot-logs";
+import { handoffMessageWithOfflineNotice } from "@/lib/business-hours";
 import { db } from "@/lib/db";
 import type { BotLogLevel, BotLogType } from "@/lib/log-types";
 import { sendFlowEmail } from "@/lib/email";
@@ -1043,7 +1044,10 @@ export async function runFlowById({
 
     if (step.type === "handoff") {
       const config = readHandoffConfig(step.config);
-      const message = interpolateVariables(config.message, values).trim();
+      const message = handoffMessageWithOfflineNotice(
+        interpolateVariables(config.message, values).trim(),
+        runtime.isOpen,
+      );
 
       await db.contact.update({
         where: { id: runtime.contact.id },
@@ -1072,7 +1076,9 @@ export async function runFlowById({
               `${name} asked for a human in “${runtime.botName}”.`,
               runtime.contact.email ? `Email: ${runtime.contact.email}` : "",
               runtime.contact.phone ? `Phone: ${runtime.contact.phone}` : "",
-              "The bot is paused for this visitor until a human replies.",
+              runtime.isOpen
+                ? "The bot is paused for this visitor until a human replies."
+                : "Requested outside business hours — the team is currently offline. The bot is paused until a human replies.",
             ]
               .filter(Boolean)
               .join("\n"),

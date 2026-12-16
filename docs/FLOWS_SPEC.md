@@ -178,7 +178,7 @@ All variables are used the same way: `{name}`.
 | Contact fields and custom attributes | Permanent, per contact | `{name}`, `{email}`, `{company}` |
 | Flow variables | One flow run | `{order_status}`, `{payment_status}`, `{payment_amount}`, `{payment_currency}` |
 | Bot variables | Permanent, same for every visitor, set by the agency | `{support_email}`, `{opening_hours}` |
-| System variables | Read only, filled automatically | `{bot_name}`, `{today}`, `{visitor_country}` |
+| System variables | Read only, filled automatically | `{bot_name}`, `{today}`, `{visitor_country}`, `{is_open}` |
 
 Where each type is stored:
 
@@ -191,7 +191,9 @@ Where each type is stored:
   confirmation flows receive `{payment_status}`, `{payment_amount}` and `{payment_currency}`
   automatically; these reserved names cannot be used by other variables.
 - **Bot variables:** defined per bot with one value each, in their own table.
-- **System variables:** computed on the fly, never stored.
+- **System variables:** computed on the fly, never stored. `{is_open}` is `yes` while the current
+  time is inside the bot's business hours and `no` outside them (including holidays); when business
+  hours are disabled it is always `yes`.
 - One variable picker lists all types together, grouped by type.
 
 Variables tab (a page in each chatbot, next to Flows):
@@ -283,19 +285,21 @@ Custom CSS:
 - The documented class list is shown next to the box. These class names are stable and never
   renamed: `fb-container`, `fb-header`, `fb-avatar`, `fb-body`, `fb-bubble-bot`,
   `fb-bubble-visitor`, `fb-button`, `fb-file`, `fb-quick-reply`, `fb-card`, `fb-carousel`,
-  `fb-audio`, `fb-input`, `fb-send`, `fb-record`, `fb-launcher` (plus helpers `fb-title`,
-  `fb-subtitle`, `fb-bubble-text`, `fb-card-title`, `fb-card-text`, `fb-caption`, `fb-list`).
+  `fb-audio`, `fb-input`, `fb-send`, `fb-record`, `fb-launcher`, `fb-greeting` (plus helpers
+  `fb-title`, `fb-subtitle`, `fb-bubble-text`, `fb-card-title`, `fb-card-text`, `fb-caption`,
+  `fb-list`).
 - File messages use `.fb-file` with a neutral default style (file icon, original name, size) and
   download using the original uploaded file name, not the generated storage UUID.
-- Launcher position, panel size, corners, dark panel background and launcher icon are applied by
-  `public/widget.js` from the public widget config. Custom CSS stays inside the iframe except
-  `.fb-launcher` rules, which are sanitized, scoped under `#fb-widget` and applied to the host-page
-  launcher so they never affect the client's website.
+- Launcher position, panel size, corners, dark panel background, launcher icon and proactive
+  greeting are applied by `public/widget.js` from the public widget config. Custom CSS stays inside
+  the iframe except `.fb-launcher` and `.fb-greeting` rules, which are sanitized, scoped under
+  `#fb-widget` and applied to the host-page embed shell so they never affect the client's website.
 
 ## 8. Tools tab
 
-Each chatbot's Tools tab has four sections. Products are not stored in FusionBot; Stripe remains the
-source of products.
+Each chatbot's Tools tab has eight sections: Magic Link, QR Code, Chatbot Menu, Allowed Domains,
+Business Hours, Proactive Greeting, Export and Logs. Products are not stored in FusionBot; Stripe
+remains the source of products.
 
 - **Magic Link:** enter an `http`/`https` website URL and generate a signed link. `/demo/[token]`
   shows the target site full-screen in an iframe with the bot's widget injected on top. The token is
@@ -313,11 +317,38 @@ source of products.
   flow), drag to reorder, max 8. The menu icon is hidden when nothing is enabled. Menu clicks appear
   as visitor messages like button clicks; built-ins use `/api/chat/menu`, custom items reuse
   `/api/chat/click`.
+- **Allowed Domains:** per-bot hostname list (`example.com`, `*.example.com`) stored in
+  `Bot.allowedDomains`. Empty list = allowed everywhere, with a warning recommending configuration.
+  Enforced server-side on every widget request (config load, visit, logo/icon, chat history/message,
+  click, menu, realtime token, audio upload) using the embedding page origin plus `Origin`/`Referer`.
+  Blocked requests return a clear error and the widget renders nothing. localhost, preview, magic link
+  and QR pages are always allowed. Not copied on duplicate.
+- **Business Hours:** timezone, opening ranges per weekday (multiple ranges, overnight supported),
+  holiday dates and an optional offline message, stored in `Bot.businessHours`. Outside hours the
+  widget shows the offline message; Talk to a human / Handoff tells the visitor the team will reply
+  when open while still recording handoff and notifying the owner. `{is_open}` (yes/no) is available
+  to Condition nodes.
+- **Proactive Greeting:** short bubble above the launcher after X seconds (default 8), stored in
+  `Bot.proactiveGreeting`, optional URL contains/equals rules. Shows once per visitor per day; close
+  hides it, click opens the widget. Styled with the theme; class `.fb-greeting`.
+- **Export:** server-generated CSV downloads for Contacts (all fields, tags, created date, custom
+  attributes) and Conversations (contact, date, sender, message text, voice transcript, optional date
+  range), restricted to the bot owner/admin.
 - **Logs:** one plain-language list of errors/warnings per bot: failed API Request nodes, invalid or
   out-of-credit AI/ElevenLabs/Stripe keys, free AI limit reached, failed emails, failed webhooks and
   failed transcriptions. Rows show date, type, message, flow/node when relevant and a conversation
   link when relevant; secrets are never shown. Filter by type and date, refresh, or clear all. Entries
   are kept for 30 days; test chat is not logged.
+
+### Duplicate bot (Chatbots list)
+
+- **Duplicate** on each bot in the Chatbots list creates `<name> (copy)` with `Bot.active = false`
+  (inactive; toggle **Chatbot active** in Configurations to enable public widget/chat access).
+- Copies configuration, style/custom CSS, flows with triggers/nodes and drafts (flow references
+  remapped), custom attributes, bot variables with values, chatbot menu, business hours, proactive
+  greeting and uploaded files (files copied under the new bot and upload URLs rewritten).
+- Never copies contacts, conversations/messages, logs, AI/ElevenLabs/Stripe keys, Stripe webhook,
+  magic links or allowed domains.
 
 ## 9. Not included
 

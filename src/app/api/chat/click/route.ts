@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import {
+  CHATBOT_INACTIVE_MESSAGE,
+  DOMAIN_BLOCKED_MESSAGE,
+  isEmbedAllowed,
+} from "@/lib/allowed-domains";
 import { db } from "@/lib/db";
 import { resolveBotAi } from "@/lib/ai/bot";
 import { logBotEvent } from "@/lib/bot-logs";
@@ -35,6 +40,7 @@ const requestSchema = z.object({
   botId: z.string().trim().min(1),
   visitorId: z.string().trim().min(1),
   channel: z.string().optional(),
+  embedOrigin: z.string().trim().max(300).optional(),
   label: z.string().trim().min(1).max(80),
   action: flowButtonActionSchema,
   save: flowClickSaveSchema.optional(),
@@ -98,10 +104,22 @@ export async function POST(request: Request) {
       model: true,
       apiKey: true,
       apiKeyProvider: true,
+      active: true,
+      allowedDomains: true,
       agency: { select: { email: true } },
     },
   });
   if (!bot) return json({ error: "Chatbot not found." }, 404);
+  if (!bot.active) return json({ error: CHATBOT_INACTIVE_MESSAGE }, 403);
+  if (
+    !isEmbedAllowed({
+      allowedDomains: bot.allowedDomains,
+      request,
+      embedOrigin: parsed.data.embedOrigin ?? null,
+    })
+  ) {
+    return json({ error: DOMAIN_BLOCKED_MESSAGE }, 403);
+  }
 
   const contact = await db.contact.findFirst({
     where: {
