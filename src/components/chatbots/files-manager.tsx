@@ -98,7 +98,7 @@ function FilePreview({ file }: { file: BotFile }) {
         src={file.url}
         alt={file.displayName}
         loading="lazy"
-        className="h-full w-full object-contain p-2"
+        className="h-full w-full object-contain p-1"
       />
     );
   }
@@ -116,30 +116,30 @@ function FilePreview({ file }: { file: BotFile }) {
 
   if (file.kind === "audio") {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4">
+      <div className="flex h-full w-full items-center justify-center gap-1 px-1.5">
         <span
-          className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-zinc-200 ${KIND_STYLE.audio.icon}`}
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white shadow-sm ring-1 ring-zinc-200 ${KIND_STYLE.audio.icon}`}
         >
-          <FlowNodeIcon type="audio" className="!h-6 !w-6" />
+          <FlowNodeIcon type="audio" className="!h-3 !w-3" />
         </span>
         <audio
           src={file.url}
           controls
           preload="metadata"
-          className="w-full max-w-[240px]"
+          className="min-w-0 flex-1"
         />
       </div>
     );
   }
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center">
+    <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center">
       <span
-        className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-zinc-200 ${KIND_STYLE.file.icon}`}
+        className={`flex h-6 w-6 items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-zinc-200 ${KIND_STYLE.file.icon}`}
       >
-        <FlowNodeIcon type="file" className="!h-6 !w-6" />
+        <FlowNodeIcon type="file" className="!h-3 !w-3" />
       </span>
-      <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-zinc-500 ring-1 ring-zinc-200">
+      <span className="rounded bg-white px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-zinc-500 ring-1 ring-zinc-200">
         {fileExtension(file.name) || "FILE"}
       </span>
     </div>
@@ -150,68 +150,79 @@ function FileCard({
   file,
   onCopy,
   onDelete,
+  onInsert,
 }: {
   file: BotFile;
   onCopy: (file: BotFile) => void;
   onDelete: (file: BotFile) => void;
+  onInsert?: (file: BotFile) => void;
 }) {
   const style = KIND_STYLE[file.kind];
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md">
+    <article className="group flex aspect-square w-full flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md">
       <div
-        className={`relative h-44 overflow-hidden bg-gradient-to-br ${style.bg}`}
+        className={`relative min-h-0 flex-1 overflow-hidden bg-gradient-to-br ${style.bg}`}
       >
         <div className="flex h-full w-full items-center justify-center">
           <FilePreview file={file} />
         </div>
         <span
-          className={`absolute left-3 top-3 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${style.badge}`}
+          className={`absolute left-1.5 top-1.5 rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide ring-1 ${style.badge}`}
         >
           {FILE_KIND_LABELS[file.kind]}
         </span>
         {file.usedBy.length > 0 ? (
           <span
-            className="absolute right-3 top-3 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 shadow-sm ring-1 ring-zinc-200"
+            className="absolute right-1.5 top-1.5 rounded-full bg-white/90 px-1.5 py-0.5 text-[8px] font-semibold text-zinc-600 shadow-sm ring-1 ring-zinc-200"
             title={`Used in ${file.usedBy.join(", ")}`}
           >
-            Used in {file.usedBy.length} flow
-            {file.usedBy.length === 1 ? "" : "s"}
+            Used in {file.usedBy.length}
           </span>
         ) : null}
       </div>
 
-      <div className="flex flex-1 flex-col p-3.5">
-        <div className="flex items-start justify-between gap-2">
+      <div className="flex shrink-0 flex-col p-2">
+        <div className="flex items-start justify-between gap-1.5">
           <div className="min-w-0">
             <p
-              className="truncate text-sm font-semibold text-zinc-900"
+              className="truncate text-[11px] font-semibold leading-4 text-zinc-900"
               title={file.displayName}
             >
               {file.displayName}
             </p>
             <p
-              className="mt-0.5 truncate text-[11px] text-zinc-400"
+              className="truncate text-[9px] leading-3 text-zinc-400"
               title={file.name}
             >
               {file.name}
             </p>
           </div>
-          <span className="shrink-0 rounded-lg bg-zinc-50 px-2 py-1 text-[10px] font-semibold text-zinc-500 ring-1 ring-zinc-200">
+          <span className="shrink-0 rounded-md bg-zinc-50 px-1.5 py-0.5 text-[8px] font-semibold text-zinc-500 ring-1 ring-zinc-200">
             {formatFileSize(file.size)}
           </span>
         </div>
 
-        <p className="mt-2 text-[11px] text-zinc-400">
+        <p className="mt-1 text-[9px] leading-3 text-zinc-400">
           Uploaded {formatFileDate(file.createdAt)}
         </p>
 
-        <div className="mt-3 flex items-center gap-1.5 border-t border-zinc-100 pt-2.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-zinc-100 pt-1.5">
+          {onInsert ? (
+            <button
+              type="button"
+              onClick={() => onInsert(file)}
+              title="Insert this file"
+              className="inline-flex items-center gap-0.5 rounded-md bg-brand-600 px-1.5 py-1 text-[9px] font-semibold text-white shadow-sm transition hover:bg-brand-700"
+            >
+              Insert
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => onCopy(file)}
             title="Copy file URL"
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-50"
+            className="inline-flex items-center gap-0.5 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-[9px] font-semibold text-zinc-600 transition hover:bg-zinc-50"
           >
             <IconCopy />
             Copy
@@ -221,7 +232,7 @@ function FileCard({
             target="_blank"
             rel="noreferrer"
             title="Open file"
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-zinc-600 no-underline transition hover:bg-zinc-50"
+            className="inline-flex items-center gap-0.5 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-[9px] font-semibold text-zinc-600 no-underline transition hover:bg-zinc-50"
           >
             <IconExternal />
             Open
@@ -229,7 +240,7 @@ function FileCard({
           <button
             type="button"
             onClick={() => onDelete(file)}
-            className={`${deleteButtonClass} ml-auto !px-2 !py-1.5 !text-[11px]`}
+            className={`${deleteButtonClass} ml-auto !gap-0.5 !px-1.5 !py-1 !text-[9px]`}
           >
             <IconTrash />
             Delete
@@ -254,11 +265,15 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function FilesManager({
   botId,
   initialFiles,
+  onInsert,
 }: {
   botId: string;
-  initialFiles: BotFile[];
+  /** Server-loaded files on the Files page; omit to load from the API (picker). */
+  initialFiles?: BotFile[];
+  onInsert?: (file: BotFile) => void;
 }) {
-  const [files, setFiles] = useState(initialFiles);
+  const [files, setFiles] = useState<BotFile[]>(initialFiles ?? []);
+  const [loading, setLoading] = useState(initialFiles === undefined);
   const [query, setQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [sort, setSort] = useState<SortMode>("newest");
@@ -283,6 +298,41 @@ export function FilesManager({
       cancelled = true;
     };
   }, [botId]);
+
+  useEffect(() => {
+    if (initialFiles !== undefined) return;
+    let cancelled = false;
+    fetch(`/api/chatbots/${botId}/files`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = (await response.json().catch(() => ({}))) as {
+          files?: BotFile[];
+          error?: string;
+        };
+        if (!response.ok || !data.files) {
+          throw new Error(data.error || "Could not load files.");
+        }
+        return data.files;
+      })
+      .then((rows) => {
+        if (cancelled) return;
+        setFiles(rows);
+        setError(null);
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return;
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Could not load files.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [botId, initialFiles]);
 
   async function refresh(silent = false) {
     if (!silent) setRefreshing(true);
@@ -603,7 +653,11 @@ export function FilesManager({
             </div>
           </div>
 
-          {visible.length === 0 ? (
+          {loading ? (
+            <div className="px-5 py-16 text-center text-sm text-zinc-500">
+              Loading files…
+            </div>
+          ) : visible.length === 0 ? (
             <div className="px-5 py-16 text-center">
               <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400 ring-1 ring-zinc-200">
                 <IconUpload />
@@ -630,13 +684,14 @@ export function FilesManager({
               ) : null}
             </div>
           ) : (
-            <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-4 sm:p-4 lg:grid-cols-6">
               {visible.map((file) => (
                 <FileCard
                   key={file.name}
                   file={file}
                   onCopy={(entry) => void copyFileUrl(entry)}
                   onDelete={openDelete}
+                  onInsert={onInsert}
                 />
               ))}
             </div>

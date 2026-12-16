@@ -390,14 +390,6 @@ export function VariablesPanel({ botId }: { botId: string }) {
     <div className="space-y-4">
       <div>
         <h2 className="text-base font-semibold text-zinc-900">Variables</h2>
-        <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-500">
-          Insert a variable in text with{" "}
-          <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px]">
-            {"{name}"}
-          </code>
-          . Names are unique for this chatbot across contact fields, system
-          variables, custom attributes, bot variables and flow variables.
-        </p>
       </div>
 
       {loadError ? (

@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { FilesManager } from "@/components/chatbots/files-manager";
 import {
   ButtonRow,
   type PickerProps,
@@ -14,12 +15,13 @@ import {
   labelClass,
   smallButtonClass,
 } from "@/components/flows/ui";
+import { Modal } from "@/components/ui/modal";
 import {
   IconExternal,
   IconPlus,
   IconRefresh,
   IconTrash,
-  IconUpload,
+  IconX,
 } from "@/components/ui/icons";
 import {
   readCardConfig,
@@ -37,14 +39,12 @@ import {
   type GiphyResult,
 } from "@/lib/flows/giphy";
 import {
-  MEDIA_UPLOAD_ACCEPT,
   displayHost,
   isHttpUrl,
   safeMediaUrl,
   videoEmbed,
   type MediaNodeType,
 } from "@/lib/flows/media";
-import { uploadFlowFile, uploadLimitMb } from "@/lib/flows/upload-client";
 import type {
   FlowButton,
   FlowOption,
@@ -80,39 +80,7 @@ function MediaField({
   label: string;
   onChange: (url: string, fileName: string) => void;
 }) {
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [maxMb, setMaxMb] = useState(10);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    uploadLimitMb(botId)
-      .then((value) => {
-        if (!cancelled) setMaxMb(value);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [botId]);
-
-  async function upload(file: File) {
-    setError(null);
-    setUploading(true);
-    try {
-      const saved = await uploadFlowFile(botId, file, kind);
-      onChange(saved.url, saved.name);
-    } catch (uploadError) {
-      setError(
-        uploadError instanceof Error ? uploadError.message : "Upload failed.",
-      );
-    } finally {
-      setUploading(false);
-      if (inputRef.current) inputRef.current.value = "";
-    }
-  }
-
+  const [pickerOpen, setPickerOpen] = useState(false);
   const safe = safeMediaUrl(url);
 
   return (
@@ -124,47 +92,30 @@ function MediaField({
           value={url}
           onChange={(event) => onChange(event.target.value, "")}
           maxLength={2000}
-          placeholder="https://example.com/file.pdf or upload"
+          placeholder="https://example.com/file.pdf or insert a file"
           aria-label={`${label} URL`}
           className={`${inputClass} !py-1.5 text-[11px]`}
         />
-        <input
-          ref={inputRef}
-          type="file"
-          accept={MEDIA_UPLOAD_ACCEPT[kind]}
-          className="hidden"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void upload(file);
-          }}
-        />
         <button
           type="button"
-          disabled={uploading}
-          onClick={() => inputRef.current?.click()}
+          onClick={() => setPickerOpen(true)}
           className={`${smallButtonClass} shrink-0`}
-          title={`Upload a file (up to ${maxMb} MB)`}
+          title="Insert a file from the file library"
         >
-          <IconUpload />
-          {uploading ? "Uploading…" : "Upload"}
+          <IconPlus />
+          Insert file
         </button>
       </div>
 
       {fileName && url.startsWith("/uploads/") ? (
         <p className="truncate text-[10px] text-zinc-500" title={fileName}>
-          Uploaded: {fileName}
+          Selected: {fileName}
         </p>
       ) : (
         <p className="text-[10px] text-zinc-400">
-          Upload up to {maxMb} MB, or paste an http(s) URL.
+          Paste an http(s) URL or insert a file from the library.
         </p>
       )}
-
-      {error ? (
-        <p className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[10px] text-red-700">
-          {error}
-        </p>
-      ) : null}
 
       {safe && kind === "image" ? (
         // A preview makes it obvious which image the visitor will see.
@@ -196,6 +147,46 @@ function MediaField({
       ) : null}
       {safe && kind === "audio" ? (
         <audio src={safe} controls className="w-full" />
+      ) : null}
+
+      {pickerOpen ? (
+        <Modal
+          onClose={() => setPickerOpen(false)}
+          labelledBy="insert-file-title"
+          widthClass="max-w-6xl"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-4">
+            <div>
+              <h3
+                id="insert-file-title"
+                className="text-sm font-semibold text-zinc-900"
+              >
+                Insert file
+              </h3>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Choose a file from the library, or upload a new one.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPickerOpen(false)}
+              aria-label="Close"
+              title="Close"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-500 transition hover:bg-zinc-50 hover:text-zinc-800"
+            >
+              <IconX />
+            </button>
+          </div>
+          <div className="max-h-[78vh] overflow-y-auto p-4 sm:p-5">
+            <FilesManager
+              botId={botId}
+              onInsert={(file) => {
+                onChange(file.url, file.displayName);
+                setPickerOpen(false);
+              }}
+            />
+          </div>
+        </Modal>
       ) : null}
     </div>
   );
