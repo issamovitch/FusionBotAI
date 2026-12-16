@@ -17,6 +17,7 @@ import {
 import type { RealtimeMessage } from "@/lib/realtime/types";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { useStickToBottom } from "@/lib/use-stick-to-bottom";
+import { getWidgetFontOption } from "@/lib/widget-fonts";
 import {
   normalizeWidgetTheme,
   widgetThemeCss,
@@ -257,6 +258,16 @@ export function ChatPage({
     refocusRef.current = false;
     inputRef.current?.focus();
   }, [sending]);
+
+  // Make sure a newly selected preview font actually loads and repaints.
+  useEffect(() => {
+    if (!preview || theme.font === "system") return;
+    if (typeof document === "undefined" || !document.fonts) return;
+    const family = getWidgetFontOption(theme.font).label;
+    void document.fonts.load(`16px "${family}"`).catch(() => {
+      /* the stack still falls back cleanly */
+    });
+  }, [preview, theme.font]);
 
   useEffect(
     () => () => {
@@ -833,7 +844,7 @@ export function ChatPage({
 
   return (
     <div className="fb-container flex h-dvh w-full flex-col overflow-hidden">
-      <style>{css}</style>
+      <style key={theme.font}>{css}</style>
 
       <header className="fb-header relative flex shrink-0 items-center gap-3 px-4 py-3">
         <span className="fb-avatar flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden">

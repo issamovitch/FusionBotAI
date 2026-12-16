@@ -199,7 +199,11 @@
   launcher.addEventListener("click", function () {
     var willOpen = !isOpen;
     setOpen(willOpen);
-    if (willOpen) postVisit();
+    if (willOpen) {
+      // Re-read the theme so a Style tab save shows up without a page reload.
+      loadConfig();
+      postVisit();
+    }
   });
 
   document.addEventListener("keydown", function (event) {
@@ -296,21 +300,33 @@
     showLogo(src.charAt(0) === "/" ? origin + src : src);
   }
 
-  fetch(origin + "/api/widget/" + encodeURIComponent(botId), {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  })
-    .then(function (response) {
-      if (!response.ok) throw new Error("config");
-      return response.json();
-    })
-    .then(function (data) {
-      applyTheme(data && data.bot);
-    })
-    .catch(function () {
-      console.warn("[FusionBot] Could not load the chatbot config.");
-      showLogo(DEFAULT_LOGO);
-    });
+  function loadConfig() {
+    fetch(
+      origin +
+        "/api/widget/" +
+        encodeURIComponent(botId) +
+        "?_=" +
+        Date.now(),
+      {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      },
+    )
+      .then(function (response) {
+        if (!response.ok) throw new Error("config");
+        return response.json();
+      })
+      .then(function (data) {
+        applyTheme(data && data.bot);
+      })
+      .catch(function () {
+        console.warn("[FusionBot] Could not load the chatbot config.");
+        showLogo(DEFAULT_LOGO);
+      });
+  }
+
+  loadConfig();
 
   // Never leave the launcher hidden if the config request hangs.
   window.setTimeout(function () {

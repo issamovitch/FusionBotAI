@@ -103,6 +103,8 @@ export function StylePanel({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [previewReady, setPreviewReady] = useState(false);
+  // Bumped on every ready announcement so a reloaded iframe gets the form again.
+  const [previewSync, setPreviewSync] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   const cssBytes = customCssBytes(form.theme.customCss);
@@ -129,7 +131,10 @@ export function StylePanel({
       if (event.origin !== window.location.origin) return;
       if (event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data as { type?: unknown } | null;
-      if (data?.type === "fusionbot:preview-ready") setPreviewReady(true);
+      if (data?.type === "fusionbot:preview-ready") {
+        setPreviewReady(true);
+        setPreviewSync((count) => count + 1);
+      }
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -149,7 +154,7 @@ export function StylePanel({
       },
       window.location.origin,
     );
-  }, [previewReady, previewTheme, form.name, form.avatarUrl]);
+  }, [previewReady, previewSync, previewTheme, form.name, form.avatarUrl]);
 
   function updateTheme(patch: Partial<WidgetTheme>) {
     setForm((current) => ({
