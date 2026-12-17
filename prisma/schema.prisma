@@ -167,6 +167,7 @@ model Bot {
   agency        User               @relation("AgencyBots", fields: [agencyId], references: [id], onDelete: Cascade)
   contacts      Contact[]
   chunks        Chunk[]
+  knowledgeFiles KnowledgeFile[]
   messages      Message[]
   leads         Lead[]
   aiUsage       BotAiUsage[]
@@ -249,6 +250,53 @@ model Chunk {
   bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
 
   @@index([botId])
+}
+
+/// An uploaded Knowledge Base file (PDF, DOCX or TXT). Embeddings live in the
+/// related KnowledgeChunk rows; provider/model record which model embedded it.
+model KnowledgeFile {
+  id                String    @id @default(cuid())
+  botId             String
+  /// Original uploaded filename shown in the Knowledge Base tab.
+  name              String
+  mime              String
+  /// File size in bytes (server limit: 10 MB).
+  size              Int
+  /// Stored upload name used to locate the file on disk.
+  storageName       String
+  /// processing | ready | failed
+  status            String    @default("processing")
+  error             String?
+  chunkCount        Int       @default(0)
+  /// Provider/model that embedded this file's chunks at 1024 dimensions.
+  embeddingProvider String?
+  embeddingModel    String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  processedAt       DateTime?
+
+  bot    Bot              @relation(fields: [botId], references: [id], onDelete: Cascade)
+  chunks KnowledgeChunk[]
+
+  @@index([botId])
+  @@index([botId, status])
+  @@index([botId, embeddingProvider])
+}
+
+/// One text chunk of a KnowledgeFile with its vector(1024) embedding.
+/// Prisma cannot type the pgvector column, so chunk reads/writes use raw SQL.
+model KnowledgeChunk {
+  id         String                      @id @default(cuid())
+  fileId     String
+  chunkIndex Int
+  content    String
+  embedding  Unsupported("vector(1024)")
+  createdAt  DateTime                    @default(now())
+
+  file KnowledgeFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, chunkIndex])
+  @@index([fileId])
 }
 
 model Contact {

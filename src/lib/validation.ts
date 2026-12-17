@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import {
+  instructionsTextLength,
+  MAX_SYSTEM_INSTRUCTIONS_LENGTH,
+} from "@/lib/instructions";
+
 const email = z
   .string()
   .trim()
@@ -138,7 +143,13 @@ export const chatbotConfigSchema = z.object({
   removeApiKey: z.boolean().optional().default(false),
   instructions: z
     .string()
-    .max(300_000, "System instructions are limited to 300,000 characters")
+    .refine(
+      (value) =>
+        instructionsTextLength(value) <= MAX_SYSTEM_INSTRUCTIONS_LENGTH,
+      `System instructions are limited to ${MAX_SYSTEM_INSTRUCTIONS_LENGTH.toLocaleString(
+        "en-US",
+      )} characters. Long content belongs in the Knowledge Base.`,
+    )
     .optional()
     .default(""),
   fallbackMessage: z

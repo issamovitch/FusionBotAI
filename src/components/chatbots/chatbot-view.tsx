@@ -29,6 +29,7 @@ import {
 } from "@/lib/chatbot-share";
 import type { ContactRow } from "@/lib/contacts";
 import type { BotFile } from "@/lib/flows/files";
+import { MAX_SYSTEM_INSTRUCTIONS_LENGTH } from "@/lib/instructions";
 import type {
   FlowBuilderVariables,
   FlowDetailContext,
@@ -892,9 +893,20 @@ function ConfigurationsPanel({
         <RichTextEditor
           key={editorKey}
           initialHtml={form.instructions || DEFAULT_INSTRUCTIONS}
-          maxLength={300000}
+          maxLength={MAX_SYSTEM_INSTRUCTIONS_LENGTH}
           onChange={(html) => update("instructions", html)}
         />
+        <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
+          Keep instructions focused (10,000 characters max). Long content belongs
+          in the{" "}
+          <Link
+            href={`/dashboard/chatbots/${chatbot.id}/knowledge-base`}
+            className="font-medium text-brand-600 no-underline hover:underline"
+          >
+            Knowledge Base
+          </Link>
+          .
+        </p>
       </div>
 
       <label className="block">

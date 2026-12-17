@@ -7,24 +7,17 @@ import {
   type ReactNode,
 } from "react";
 
-/** Strip tags to count visible characters, matching the on-screen text. */
-function countText(html: string): number {
-  return html
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .length;
-}
+import {
+  instructionsTextLength,
+  MAX_SYSTEM_INSTRUCTIONS_LENGTH,
+} from "@/lib/instructions";
 
 const toolbarButton =
   "flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-200/70 hover:text-zinc-900";
 
 export function RichTextEditor({
   initialHtml,
-  maxLength = 300000,
+  maxLength = MAX_SYSTEM_INSTRUCTIONS_LENGTH,
   onChange,
 }: {
   initialHtml: string;
@@ -35,7 +28,9 @@ export function RichTextEditor({
   const savedRange = useRef<Range | null>(null);
   const lastGood = useRef(initialHtml);
   const [initialHtmlValue] = useState(initialHtml);
-  const [length, setLength] = useState(() => countText(initialHtml));
+  const [length, setLength] = useState(() =>
+    instructionsTextLength(initialHtml),
+  );
 
   function saveSelection() {
     const selection = window.getSelection();
@@ -60,15 +55,16 @@ export function RichTextEditor({
   function syncLength() {
     const editor = editorRef.current;
     if (!editor) return;
-    const text = editor.innerText ?? "";
-    if (text.length > maxLength) {
+    const html = editor.innerHTML;
+    const nextLength = instructionsTextLength(html);
+    if (nextLength > maxLength) {
       editor.innerHTML = lastGood.current;
-      setLength(countText(lastGood.current));
+      setLength(instructionsTextLength(lastGood.current));
       return;
     }
-    lastGood.current = editor.innerHTML;
-    setLength(text.length);
-    onChange?.(editor.innerHTML);
+    lastGood.current = html;
+    setLength(nextLength);
+    onChange?.(html);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
