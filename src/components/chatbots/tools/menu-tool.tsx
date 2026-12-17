@@ -10,7 +10,12 @@ import {
   smallButtonClass,
   Toggle,
 } from "@/components/flows/ui";
-import { IconPlus } from "@/components/ui/icons";
+import {
+  IconPlus,
+  IconRefresh,
+  IconTrash,
+  IconUser,
+} from "@/components/ui/icons";
 import {
   MAX_MENU_ITEMS,
   MENU_LABELS,
@@ -358,13 +363,24 @@ export function MenuTool({
               key={entry.key}
               className="flex items-start justify-between gap-4 px-4 py-3"
             >
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-zinc-800">
-                  {MENU_LABELS[entry.key]}
-                </p>
-                <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">
-                  {entry.description}
-                </p>
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-zinc-500 ring-1 ring-zinc-200">
+                  {entry.key === "restart" ? (
+                    <IconRefresh />
+                  ) : entry.key === "clear" ? (
+                    <IconTrash />
+                  ) : (
+                    <IconUser />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-zinc-800">
+                    {MENU_LABELS[entry.key]}
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-zinc-500">
+                    {entry.description}
+                  </p>
+                </div>
               </div>
               <Toggle
                 checked={menu[entry.key]}

@@ -79,6 +79,93 @@ type Message = {
   payload?: MessagePayload | null;
 };
 
+type MenuIconKind = BuiltInMenuAction | "url" | "flow";
+
+function MenuItemIcon({ kind }: { kind: MenuIconKind }) {
+  const common = {
+    width: 15,
+    height: 15,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    "aria-hidden": true as const,
+    className: "shrink-0",
+  };
+  if (kind === "restart") {
+    return (
+      <svg {...common}>
+        <path
+          d="M20 11a8 8 0 0 0-14.5-4.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.6L20 16M20 20v-4h-4"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (kind === "clear") {
+    return (
+      <svg {...common}>
+        <path
+          d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (kind === "handoff") {
+    return (
+      <svg {...common}>
+        <circle
+          cx="12"
+          cy="8"
+          r="3.2"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        />
+        <path
+          d="M5 20c0-3.2 3.1-5 7-5s7 1.8 7 5"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  if (kind === "url") {
+    return (
+      <svg {...common}>
+        <path
+          d="M14 5h5v5M19 5l-8 8"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M17 14v4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 5 18V8.5A1.5 1.5 0 0 1 6.5 7H11"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M10 8.5 15.5 12 10 15.5v-7Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 function newId(): string {
@@ -983,9 +1070,12 @@ export function ChatPage({
                         disabled={sending || menuAction !== null}
                         className="fb-menu-item flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium transition hover:bg-black/5 disabled:opacity-50"
                       >
-                        {menuAction === action
-                          ? `${MENU_LABELS[action]}…`
-                          : MENU_LABELS[action]}
+                        <MenuItemIcon kind={action} />
+                        <span>
+                          {menuAction === action
+                            ? `${MENU_LABELS[action]}…`
+                            : MENU_LABELS[action]}
+                        </span>
                       </button>
                     ))}
                     {menu.items.map((item) => (
@@ -1008,7 +1098,8 @@ export function ChatPage({
                         disabled={sending || menuAction !== null}
                         className="fb-menu-item flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium transition hover:bg-black/5 disabled:opacity-50"
                       >
-                        {item.label}
+                        <MenuItemIcon kind={item.action} />
+                        <span>{item.label}</span>
                       </button>
                     ))}
                   </div>
