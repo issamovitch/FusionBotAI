@@ -51,7 +51,7 @@ const requestSchema = z.object({
   visitorId: z.string().trim().min(1),
   channel: z.string().optional(),
   embedOrigin: z.string().trim().max(300).optional(),
-  action: z.enum(["restart", "clear", "handoff"]),
+  action: z.enum(["restart", "handoff"]),
 });
 
 function json(body: unknown, status = 200) {
@@ -275,18 +275,16 @@ export async function POST(request: Request) {
     });
   }
 
-  // clear / restart: keep the menu click as the visitor's message and remove
-  // every older message in this conversation.
+  // restart: keep the menu click as the visitor's message, remove every older
+  // message in this conversation and clear handoff.
   await db.message.deleteMany({
     where: { contactId: contact.id, id: { not: clickRow.id } },
   });
 
-  if (action === "restart") {
-    await db.contact.update({
-      where: { id: contact.id },
-      data: { handoffAt: null, lastSeen: now },
-    });
-  }
+  await db.contact.update({
+    where: { id: contact.id },
+    data: { handoffAt: null, lastSeen: now },
+  });
 
   await broadcastConversationDeleted({
     botId: bot.id,
@@ -298,19 +296,17 @@ export async function POST(request: Request) {
     message: clickEvent,
   });
 
-  if (action === "restart") {
-    await broadcastHandoffChanged({
-      botId: bot.id,
-      contactId: contact.id,
-      active: false,
-    });
-  }
+  await broadcastHandoffChanged({
+    botId: bot.id,
+    contactId: contact.id,
+    active: false,
+  });
 
   return json({
     ok: true,
     contactId: contact.id,
     cleared: true,
-    handoff: action === "restart" ? false : Boolean(contact.handoffAt),
+    handoff: false,
     messages: [clickEvent],
   });
 }

@@ -832,12 +832,10 @@ Products are never stored here — Stripe is the source of products.
 
 ### Chatbot Menu (widget header menu)
 
-- Built-in on/off switches: **Restart conversation**, **Clear messages** and
-  **Talk to a human** (uses the existing handoff state).
+- Built-in on/off switches: **Restart conversation** and **Talk to a human**
+  (uses the existing handoff state).
   - Restart deletes the conversation's older messages, starts again from the
     welcome message and clears handoff.
-  - Clear deletes the older messages but keeps the conversation and handoff
-    state.
   - Talk to a human pauses the bot and marks the conversation for handoff.
 - Custom items: a label plus an action that either opens a URL or runs a flow.
   Drag the handle (or use the up/down arrows) to reorder, up to 8 items.

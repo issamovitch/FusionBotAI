@@ -324,11 +324,10 @@ remains the source of products.
   `/chatbot/[publicId]`), size (128/256/384/512 px), foreground and background colors, and preview.
   Download PNG or SVG. Encoding is local in `src/lib/qr.ts` (no dependency).
 - **Chatbot Menu:** widget header menu stored in `Bot.menuConfig`. Built-in switches: Restart
-  conversation (clears older messages + handoff), Clear messages (clears older messages, keeps
-  handoff), Talk to a human (sets handoff). Custom items have a label and an action (open URL or run
-  flow), drag to reorder, max 8. The menu icon is hidden when nothing is enabled. Menu clicks appear
-  as visitor messages like button clicks; built-ins use `/api/chat/menu`, custom items reuse
-  `/api/chat/click`.
+  conversation (clears older messages + handoff) and Talk to a human (sets handoff). Custom items
+  have a label and an action (open URL or run flow), drag to reorder, max 8. The menu icon is hidden
+  when nothing is enabled. Menu clicks appear as visitor messages like button clicks; built-ins use
+  `/api/chat/menu`, custom items reuse `/api/chat/click`.
 - **Allowed Domains:** per-bot hostname list (`example.com`, `*.example.com`) stored in
   `Bot.allowedDomains`. Empty list = allowed everywhere, with a warning recommending configuration.
   Enforced server-side on every widget request (config load, visit, logo/icon, chat history/message,

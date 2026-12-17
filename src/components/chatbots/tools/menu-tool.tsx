@@ -13,7 +13,6 @@ import {
 import {
   IconPlus,
   IconRefresh,
-  IconTrash,
   IconUser,
 } from "@/components/ui/icons";
 import {
@@ -33,18 +32,13 @@ type FlowOption = {
 };
 
 const BUILT_INS: Array<{
-  key: keyof Pick<BotMenuConfig, "restart" | "clear" | "handoff">;
+  key: keyof Pick<BotMenuConfig, "restart" | "handoff">;
   description: string;
 }> = [
   {
     key: "restart",
     description:
-      "Deletes the conversation history and starts again from the welcome message.",
-  },
-  {
-    key: "clear",
-    description:
-      "Removes earlier messages but keeps the conversation and handoff state.",
+      "Deletes the conversation history, clears handoff and starts again from the welcome message.",
   },
   {
     key: "handoff",
@@ -79,7 +73,6 @@ function isHttpUrl(value: string): boolean {
 function snapshot(menu: BotMenuConfig): string {
   return JSON.stringify({
     restart: menu.restart,
-    clear: menu.clear,
     handoff: menu.handoff,
     items: menu.items.map((item) => ({
       id: item.id,
@@ -159,7 +152,7 @@ export function MenuTool({
   }, [botId]);
 
   function updateBuiltIn(
-    key: keyof Pick<BotMenuConfig, "restart" | "clear" | "handoff">,
+    key: keyof Pick<BotMenuConfig, "restart" | "handoff">,
   ) {
     setMenu((current) => ({ ...current, [key]: !current[key] }));
     setError(null);
@@ -294,7 +287,6 @@ export function MenuTool({
 
     const payload = {
       restart: menu.restart,
-      clear: menu.clear,
       handoff: menu.handoff,
       items: menu.items.map((item) => {
         const label = item.label.trim();
@@ -365,13 +357,7 @@ export function MenuTool({
             >
               <div className="flex min-w-0 items-start gap-3">
                 <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-zinc-500 ring-1 ring-zinc-200">
-                  {entry.key === "restart" ? (
-                    <IconRefresh />
-                  ) : entry.key === "clear" ? (
-                    <IconTrash />
-                  ) : (
-                    <IconUser />
-                  )}
+                  {entry.key === "restart" ? <IconRefresh /> : <IconUser />}
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-zinc-800">

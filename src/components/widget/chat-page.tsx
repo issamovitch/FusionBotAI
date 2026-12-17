@@ -103,19 +103,6 @@ function MenuItemIcon({ kind }: { kind: MenuIconKind }) {
       </svg>
     );
   }
-  if (kind === "clear") {
-    return (
-      <svg {...common}>
-        <path
-          d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    );
-  }
   if (kind === "handoff") {
     return (
       <svg {...common}>
@@ -780,7 +767,7 @@ export function ChatPage({
     }
   }
 
-  /** Runs a built-in widget menu action (Restart, Clear or Talk to a human). */
+  /** Runs a built-in widget menu action (Restart or Talk to a human). */
   async function runBuiltInMenu(action: BuiltInMenuAction) {
     setMenuOpen(false);
     const label = MENU_LABELS[action];
@@ -796,7 +783,7 @@ export function ChatPage({
         ]);
         setDraft("");
         setTyping(false);
-        if (action === "restart") setHandedOff(false);
+        setHandedOff(false);
       }
       return;
     }

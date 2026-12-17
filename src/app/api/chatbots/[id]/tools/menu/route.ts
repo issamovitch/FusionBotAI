@@ -55,7 +55,6 @@ const menuItemSchema = z.discriminatedUnion("action", [
 
 const menuSchema = z.object({
   restart: z.boolean(),
-  clear: z.boolean(),
   handoff: z.boolean(),
   items: z
     .array(menuItemSchema)
@@ -126,7 +125,6 @@ export async function PATCH(request: Request, { params }: Params) {
 
   const menu = normalizeMenuConfig({
     restart: parsed.data.restart,
-    clear: parsed.data.clear,
     handoff: parsed.data.handoff,
     items: parsed.data.items.map((item) =>
       item.action === "flow"

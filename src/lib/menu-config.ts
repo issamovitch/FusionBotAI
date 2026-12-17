@@ -20,21 +20,18 @@ export type BotMenuItem = {
 
 export type BotMenuConfig = {
   restart: boolean;
-  clear: boolean;
   handoff: boolean;
   items: BotMenuItem[];
 };
 
 export const DEFAULT_MENU_CONFIG: BotMenuConfig = {
   restart: false,
-  clear: false,
   handoff: false,
   items: [],
 };
 
 export const MENU_LABELS = {
   restart: "Restart conversation",
-  clear: "Clear messages",
   handoff: "Talk to a human",
 } as const;
 
@@ -110,14 +107,13 @@ export function normalizeMenuConfig(input: unknown): BotMenuConfig {
 
   return {
     restart: raw.restart === true,
-    clear: raw.clear === true,
     handoff: raw.handoff === true,
     items,
   };
 }
 
 export function menuHasEntries(menu: BotMenuConfig): boolean {
-  if (menu.restart || menu.clear || menu.handoff) return true;
+  if (menu.restart || menu.handoff) return true;
   return menu.items.some((item) =>
     item.action === "url" ? Boolean(item.url) : Boolean(item.flowId),
   );
@@ -127,7 +123,6 @@ export function menuHasEntries(menu: BotMenuConfig): boolean {
 export function enabledBuiltIns(menu: BotMenuConfig): BuiltInMenuAction[] {
   const actions: BuiltInMenuAction[] = [];
   if (menu.restart) actions.push("restart");
-  if (menu.clear) actions.push("clear");
   if (menu.handoff) actions.push("handoff");
   return actions;
 }
