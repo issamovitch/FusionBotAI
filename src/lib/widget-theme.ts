@@ -464,6 +464,7 @@ export function widgetThemeCss(input: WidgetTheme): string {
     `.fb-title{color:var(--fb-accent-text);}`,
     `.fb-subtitle{color:color-mix(in srgb, var(--fb-accent-text) 82%, transparent);}`,
     `.fb-status{background:#34d399;}`,
+    `.fb-status.fb-status-away{background:#a1a1aa;}`,
     `.fb-body{background:var(--fb-body-bg);}`,
     `.fb-bubble-bot{background:var(--fb-bot-bg);color:var(--fb-bot-text);border:1px solid var(--fb-border);border-radius:var(--fb-bubble-radius);border-bottom-left-radius:var(--fb-tail-radius);}`,
     `.fb-bubble-visitor{background:var(--fb-accent);color:var(--fb-visitor-text);border-radius:var(--fb-bubble-radius);border-bottom-right-radius:var(--fb-tail-radius);}`,

@@ -865,10 +865,15 @@ Products are never stored here — Stripe is the source of products.
 - Time zone (IANA), opening hours per weekday with multiple ranges per day
   (overnight ranges are supported), specific holiday dates closed, and an
   optional offline message.
-- Outside opening hours the widget shows the offline message as a notice, and
-  **Talk to a human** / the Handoff node tells the visitor the team will reply
-  when open. Handoff still records the request, sets handoff mode and notifies
-  the owner (email includes an outside-hours note when applicable).
+- Outside opening hours the widget header shows **Away** with a grey dot
+  (instead of **Online** with a green dot) and the status updates live while the
+  widget is open. If an offline message is configured in Business Hours, it is
+  shown in the yellow notice; otherwise no banner is shown. **Talk to a human** /
+  the Handoff node tells the visitor the team will reply when open. Handoff
+  still records the request, sets handoff mode and notifies the owner (email
+  includes an outside-hours note when applicable). Business hours never stop the
+  AI from answering — they only affect the displayed status and human
+  availability/handoff wording.
 - `{is_open}` is a read-only system variable with value `yes` or `no`, so flows
   can branch with a Condition node.
 - Saved per bot in `Bot.businessHours`; copied when duplicating a bot.

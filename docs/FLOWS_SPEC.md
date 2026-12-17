@@ -336,9 +336,12 @@ remains the source of products.
   and QR pages are always allowed. Not copied on duplicate.
 - **Business Hours:** timezone, opening ranges per weekday (multiple ranges, overnight supported),
   holiday dates and an optional offline message, stored in `Bot.businessHours`. Outside hours the
-  widget shows the offline message; Talk to a human / Handoff tells the visitor the team will reply
-  when open while still recording handoff and notifying the owner. `{is_open}` (yes/no) is available
-  to Condition nodes.
+  widget header shows "Away" with a grey dot (inside hours: "Online" with a green dot) and updates
+  live while the widget is open; the optional offline message is shown as a notice only when set
+  (otherwise no banner). Talk to a human / Handoff tells the visitor the team will reply when open
+  while still recording handoff and notifying the owner. `{is_open}` (yes/no) is available to
+  Condition nodes. Business hours only affect the displayed status and human availability/handoff
+  wording; the AI keeps answering 24/7.
 - **Proactive Greeting:** short bubble above the launcher after X seconds (default 8), stored in
   `Bot.proactiveGreeting`, optional URL contains/equals rules. Shows once per visitor per day; close
   hides it, click opens the widget. Styled with the theme; class `.fb-greeting`.

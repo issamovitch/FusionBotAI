@@ -4,6 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AudioPlayer } from "@/components/flows/audio-player";
 import { FlowMessage } from "@/components/flows/flow-message";
+import {
+  businessHoursStatus,
+  type BusinessHoursConfig,
+} from "@/lib/business-hours";
 import { DEFAULT_FLOW_MESSAGE_DELAY_MS } from "@/lib/flows/delays";
 import { safeMediaUrl } from "@/lib/flows/media";
 import {
@@ -247,7 +251,8 @@ export function ChatPage({
   preview = false,
   visitorId,
   embedOrigin = null,
-  offlineMessage = "",
+  businessHours,
+  initialBusinessHoursOpen = true,
 }: {
   bot: PublicChatbot;
   publicId: string;
@@ -258,8 +263,9 @@ export function ChatPage({
   visitorId?: string | null;
   /** Origin of the page hosting the widget iframe (allowed-domains check). */
   embedOrigin?: string | null;
-  /** Optional business-hours message shown while the team is offline. */
-  offlineMessage?: string;
+  /** Business hours config, evaluated live in the widget for status/banner. */
+  businessHours?: BusinessHoursConfig;
+  initialBusinessHoursOpen?: boolean;
 }) {
   const [theme, setTheme] = useState<WidgetTheme>(() =>
     normalizeWidgetTheme(initialTheme),
@@ -291,6 +297,9 @@ export function ChatPage({
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [autoplayAudioId, setAutoplayAudioId] = useState<string | null>(null);
+  const [businessHoursOpen, setBusinessHoursOpen] = useState(
+    initialBusinessHoursOpen,
+  );
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -316,8 +325,36 @@ export function ChatPage({
   const originParam = sourceOrigin
     ? `&embedOrigin=${encodeURIComponent(sourceOrigin)}`
     : "";
+  const away = Boolean(businessHours?.enabled) && !businessHoursOpen;
+  const headerStatus = away ? "Away" : theme.subtitle || "Online";
+  const configuredOfflineMessage = businessHours?.offlineMessage.trim() ?? "";
+  const offlineBanner =
+    away &&
+    configuredOfflineMessage &&
+    configuredOfflineMessage.toLowerCase() !== "offline"
+      ? configuredOfflineMessage
+      : "";
 
   useStickToBottom(listRef, contentRef);
+
+  // Re-evaluate business hours live while the widget stays open.
+  useEffect(() => {
+    if (!businessHours) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      const now = Date.now();
+      const delay = 60_000 - (now % 60_000) + 150;
+      timer = window.setTimeout(update, Math.max(1_000, delay));
+    };
+    const update = () => {
+      setBusinessHoursOpen(businessHoursStatus(businessHours).isOpen);
+      schedule();
+    };
+    timer = window.setTimeout(update, 500);
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [businessHours]);
 
   // The Style tab posts the unsaved form values into this iframe.
   useEffect(() => {
@@ -1007,9 +1044,16 @@ export function ChatPage({
         </span>
         <div className="min-w-0 flex-1">
           <p className="fb-title truncate text-sm font-semibold">{bot.name}</p>
-          <p className="fb-subtitle flex items-center gap-1.5 text-[11px]">
-            <span className="fb-status h-1.5 w-1.5 rounded-full" />
-            {theme.subtitle || "Online"}
+          <p
+            className="fb-subtitle flex items-center gap-1.5 text-[11px]"
+            aria-live="polite"
+          >
+            <span
+              className={`fb-status h-1.5 w-1.5 rounded-full${
+                away ? " fb-status-away" : ""
+              }`}
+            />
+            {headerStatus}
           </p>
         </div>
         <div className="relative flex items-center gap-1">
@@ -1121,9 +1165,9 @@ export function ChatPage({
         </div>
       </header>
 
-      {offlineMessage ? (
+      {offlineBanner ? (
         <p className="fb-notice shrink-0 border-b px-4 py-2 text-[11px] leading-relaxed">
-          {offlineMessage}
+          {offlineBanner}
         </p>
       ) : null}
 

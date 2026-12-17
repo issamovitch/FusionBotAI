@@ -89,10 +89,6 @@ export default async function ChatbotChatPage(
 
   const hours = normalizeBusinessHours(bot.businessHours);
   const openStatus = businessHoursStatus(hours);
-  const offlineMessage =
-    !preview && openStatus.enabled && !openStatus.isOpen
-      ? hours.offlineMessage
-      : "";
 
   const publicBot = {
     name: bot.name,
@@ -109,7 +105,8 @@ export default async function ChatbotChatPage(
       publicId={publicId}
       visitorId={vidValue ?? null}
       embedOrigin={embedOriginValue}
-      offlineMessage={offlineMessage}
+      businessHours={preview ? undefined : hours}
+      initialBusinessHoursOpen={preview ? true : openStatus.isOpen}
       bot={{
         ...publicBot,
         sttEnabled: Boolean(bot.elevenlabsSttEnabled && bot.elevenlabsApiKey),
