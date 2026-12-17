@@ -1,13 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+} from "react";
 
 import {
   deleteButtonClass,
   primaryButtonClass,
   smallButtonClass,
 } from "@/components/flows/ui";
+import { providerLabel } from "@/lib/ai/models";
+import type { AiProviderName } from "@/lib/ai/types";
 import { formatFileSize } from "@/lib/flows/files";
 import type { KnowledgeBaseAccessResult } from "@/lib/knowledge/access";
 import {
@@ -15,6 +23,7 @@ import {
   KB_MAX_FILES_PER_BOT,
   KB_MAX_FILE_SIZE_BYTES,
   KB_MAX_FILE_SIZE_MB,
+  KB_SEARCH_LIMIT,
   knowledgeFileKindFromName,
 } from "@/lib/knowledge/config";
 import type { KnowledgeFileRow } from "@/lib/knowledge/rows";
@@ -36,6 +45,28 @@ type Limits = {
   maxFileSizeBytes: number;
   maxFileSizeMb: number;
 };
+
+type SearchChunk = {
+  id: string;
+  fileId: string;
+  fileName: string;
+  content: string;
+  score: number;
+  passesThreshold: boolean;
+};
+
+type SearchResponse = {
+  provider?: AiProviderName | null;
+  model?: string | null;
+  threshold?: number | null;
+  skipped?: boolean;
+  chunks?: SearchChunk[];
+  error?: string;
+};
+
+function formatScore(value: number): string {
+  return Number.isFinite(value) ? value.toFixed(3) : "0.000";
+}
 
 function formatUploadDate(value: string): string {
   const date = new Date(value);
@@ -87,6 +118,10 @@ export function KnowledgeBasePanel({ botId }: { botId: string }) {
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [busyFileId, setBusyFileId] = useState<string | null>(null);
+  const [testQuestion, setTestQuestion] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchResult, setSearchResult] = useState<SearchResponse | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const hasProcessing = files.some((file) => file.status === "processing");
@@ -301,6 +336,40 @@ export function KnowledgeBasePanel({ botId }: { botId: string }) {
     }
   }
 
+  async function searchKnowledge(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const question = testQuestion.trim();
+    if (!question || searching || !allowed) return;
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const response = await fetch(
+        `/api/chatbots/${botId}/knowledge-base/search`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        },
+      );
+      const data = (await response.json().catch(() => ({}))) as SearchResponse;
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Could not search the Knowledge Base.",
+        );
+      }
+      setSearchResult(data);
+    } catch (searchFailure) {
+      setSearchResult(null);
+      setSearchError(
+        searchFailure instanceof Error
+          ? searchFailure.message
+          : "Could not search the Knowledge Base.",
+      );
+    } finally {
+      setSearching(false);
+    }
+  }
+
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragActive(false);
@@ -510,6 +579,126 @@ export function KnowledgeBasePanel({ botId }: { botId: string }) {
           </ul>
         )}
       </div>
+
+      {allowed ? (
+        <div className="rounded-2xl border border-zinc-200 bg-white p-4">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-800">Test search</h3>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Ask a question to see the matching chunks, their relevance scores
+              and which ones would be sent to the AI.
+            </p>
+          </div>
+          <form
+            onSubmit={(event) => void searchKnowledge(event)}
+            className="mt-3 flex flex-col gap-2 sm:flex-row"
+          >
+            <input
+              type="text"
+              value={testQuestion}
+              onChange={(event) => setTestQuestion(event.target.value)}
+              placeholder="Ask a question…"
+              maxLength={4000}
+              disabled={searching}
+              className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-zinc-50 disabled:text-zinc-500"
+            />
+            <button
+              type="submit"
+              disabled={searching || !testQuestion.trim()}
+              className={primaryButtonClass}
+            >
+              {searching ? "Searching…" : "Search"}
+            </button>
+          </form>
+          {searchError ? (
+            <div
+              role="alert"
+              className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+            >
+              {searchError}
+            </div>
+          ) : null}
+          {searchResult ? (
+            <div className="mt-4 space-y-2.5">
+              {searchResult.skipped ? (
+                <p className="rounded-lg border border-dashed border-zinc-200 px-3.5 py-3 text-xs text-zinc-500">
+                  Greetings and very short messages do not search the Knowledge
+                  Base, so nothing is sent to the AI.
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+                    <span>
+                      Top {KB_SEARCH_LIMIT} chunks
+                      {typeof searchResult.threshold === "number"
+                        ? ` · relevance threshold ${formatScore(
+                            searchResult.threshold,
+                          )}`
+                        : ""}
+                    </span>
+                    {searchResult.provider ? (
+                      <span>
+                        {providerLabel(searchResult.provider)}
+                        {searchResult.model
+                          ? ` · ${searchResult.model}`
+                          : ""}
+                      </span>
+                    ) : null}
+                  </div>
+                  {(searchResult.chunks ?? []).length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-zinc-200 px-3.5 py-3 text-xs text-zinc-500">
+                      No matching chunks found. Upload and process files for
+                      this chatbot&apos;s current AI provider to search them
+                      here.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {(searchResult.chunks ?? []).map((chunk) => (
+                        <li
+                          key={chunk.id}
+                          className={`rounded-xl border p-3.5 ${
+                            chunk.passesThreshold
+                              ? "border-emerald-200 bg-emerald-50/40"
+                              : "border-zinc-200 bg-zinc-50/70"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p
+                                className="truncate text-sm font-semibold text-zinc-800"
+                                title={chunk.fileName}
+                              >
+                                {chunk.fileName}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-zinc-500">
+                                Relevance score {formatScore(chunk.score)}
+                              </p>
+                            </div>
+                            <span
+                              className={
+                                chunk.passesThreshold
+                                  ? "inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
+                                  : "inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 ring-1 ring-zinc-200"
+                              }
+                            >
+                              {chunk.passesThreshold
+                                ? "Pass — would be sent to AI"
+                                : "Fail — not sent to AI"}
+                            </span>
+                          </div>
+                          <p className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-700">
+                            {chunk.content}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

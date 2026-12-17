@@ -43,7 +43,8 @@ export const LOG_TYPES = [
   {
     value: "knowledge_base",
     label: "Knowledge Base",
-    description: "A Knowledge Base file could not be processed or re-indexed.",
+    description:
+      "A Knowledge Base file could not be processed or a search failed.",
   },
 ] as const;
 

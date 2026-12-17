@@ -13,6 +13,12 @@ import {
   type ChainState,
   type FlowEngineTrace,
 } from "@/lib/flows/engine";
+import type { KnowledgeBaseBot } from "@/lib/knowledge/access";
+import {
+  buildKnowledgeSystemInstruction,
+  passingKnowledgeChunks,
+  retrieveKnowledgeForMessage,
+} from "@/lib/knowledge/search";
 import {
   textPayload,
   type MessagePayload,
@@ -32,7 +38,7 @@ import type {
 } from "@/lib/flows/types";
 import { validateParameterValue } from "@/lib/flows/validation";
 
-export type ChatTurnBot = {
+export type ChatTurnBot = KnowledgeBaseBot & {
   id: string;
   name: string;
   instructions: string;
@@ -333,11 +339,13 @@ async function askForParameters({
 async function answerFromChat({
   ai,
   bot,
+  systemInstruction,
   history,
   maxOutputTokens,
 }: {
   ai: AiService;
   bot: ChatTurnBot;
+  systemInstruction?: string;
   history: AiHistoryMessage[];
   maxOutputTokens?: number;
 }): Promise<{
@@ -347,7 +355,7 @@ async function answerFromChat({
   model?: string;
 }> {
   const reply = await ai.chat({
-    systemInstruction: bot.instructions,
+    systemInstruction: systemInstruction ?? bot.instructions,
     history,
     ...(maxOutputTokens ? { maxOutputTokens } : {}),
   });
@@ -363,6 +371,8 @@ export type TypedMessageInput = {
   bot: ChatTurnBot;
   ai: AiService;
   contact: RuntimeContact;
+  /** The visitor's current message (transcript for voice messages). */
+  message: string;
   history: AiHistoryMessage[];
   isFirstMessage: boolean;
   /** False at the free cap: flows still start, but the AI router is skipped. */
@@ -380,6 +390,7 @@ export async function runTypedMessage({
   bot,
   ai,
   contact,
+  message,
   history,
   isFirstMessage,
   allowAi,
@@ -424,6 +435,18 @@ export async function runTypedMessage({
 
   if (!allowAi) return { kind: "limit" };
 
+  // Knowledge Base search never throws: failures are logged and the AI answers
+  // without Knowledge Base content.
+  const knowledge = await retrieveKnowledgeForMessage({
+    bot,
+    query: message,
+    contactId: contact.id,
+  });
+  const systemInstruction = buildKnowledgeSystemInstruction(
+    bot.instructions,
+    passingKnowledgeChunks(knowledge),
+  );
+
   const flows = await findAiFlows(bot.id, isTest);
   const tools = buildFlowTools(
     flows.map((flow) => ({
@@ -435,7 +458,13 @@ export async function runTypedMessage({
   );
 
   if (tools.length === 0) {
-    const answer = await answerFromChat({ ai, bot, history, maxOutputTokens });
+    const answer = await answerFromChat({
+      ai,
+      bot,
+      systemInstruction,
+      history,
+      maxOutputTokens,
+    });
     return {
       kind: "reply",
       messages: [
@@ -461,7 +490,7 @@ export async function runTypedMessage({
   }
 
   const decision = await ai.route({
-    systemInstruction: routingSystemInstruction(bot.instructions),
+    systemInstruction: routingSystemInstruction(systemInstruction),
     history,
     tools,
   });
@@ -493,7 +522,13 @@ export async function runTypedMessage({
       }
     }
 
-    const answer = await answerFromChat({ ai, bot, history, maxOutputTokens });
+    const answer = await answerFromChat({
+      ai,
+      bot,
+      systemInstruction,
+      history,
+      maxOutputTokens,
+    });
     return {
       kind: "reply",
       messages: [
@@ -520,7 +555,13 @@ export async function runTypedMessage({
 
   const flow = flows.find((entry) => entry.id === decision.name);
   if (!flow) {
-    const answer = await answerFromChat({ ai, bot, history, maxOutputTokens });
+    const answer = await answerFromChat({
+      ai,
+      bot,
+      systemInstruction,
+      history,
+      maxOutputTokens,
+    });
     return {
       kind: "reply",
       messages: [

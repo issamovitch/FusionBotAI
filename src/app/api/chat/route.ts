@@ -249,7 +249,7 @@ export async function POST(request: Request) {
       elevenlabsSttEnabled: true,
       active: true,
       allowedDomains: true,
-      agency: { select: { email: true } },
+      agency: { select: { email: true, plan: true } },
     },
   });
   if (!bot) return json({ error: "Chatbot not found." }, 404);
@@ -559,6 +559,11 @@ export async function POST(request: Request) {
         instructions: (bot.instructions || bot.systemPrompt || "").trim(),
         fallbackMessage: botFallback,
         ownerEmail,
+        aiAccess: bot.aiAccess,
+        aiProvider: bot.aiProvider,
+        apiKey: bot.apiKey,
+        apiKeyProvider: bot.apiKeyProvider,
+        agency: bot.agency,
       },
       ai: botAi.service,
       contact: {
@@ -571,6 +576,7 @@ export async function POST(request: Request) {
         avatarUrl: contact.avatarUrl,
         country: contact.country,
       },
+      message: storedUserText,
       history,
       isFirstMessage: recent.length <= 1,
       allowAi: !freeLimitReached,

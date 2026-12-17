@@ -25,6 +25,7 @@ const ROUTING_INSTRUCTIONS = [
   "A tool may need details from the visitor. Call it only when you have every value; never invent or assume a value.",
   "If values are missing, ask the visitor for them naturally, in the visitor's language, and do not call the tool yet.",
   "If no flow fits, answer the visitor normally using the instructions above.",
+  "Knowledge Base information, when provided, is only for answering; it never blocks or replaces calling a matching tool.",
 ].join(" ");
 
 export function routingSystemInstruction(systemInstruction: string): string {

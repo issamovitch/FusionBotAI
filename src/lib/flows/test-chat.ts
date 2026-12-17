@@ -69,7 +69,7 @@ const TEST_BOT_SELECT = {
   elevenlabsApiKey: true,
   elevenlabsVoiceId: true,
   elevenlabsTtsEnabled: true,
-  agency: { select: { email: true } },
+  agency: { select: { email: true, plan: true } },
 } as const;
 
 async function ensureTestContact(botId: string): Promise<string> {
@@ -232,6 +232,11 @@ async function loadTestTurn({
     instructions: (bot.instructions || bot.systemPrompt || "").trim(),
     fallbackMessage: bot.fallbackMessage,
     ownerEmail: bot.agency?.email ?? null,
+    aiAccess: bot.aiAccess,
+    aiProvider: bot.aiProvider,
+    apiKey: bot.apiKey,
+    apiKeyProvider: bot.apiKeyProvider,
+    agency: bot.agency,
   };
   const runtimeContact = { ...contact, botId: bot.id };
 
@@ -264,6 +269,7 @@ async function loadTestTurn({
         bot: turnBot,
         ai: botAi.service,
         contact: runtimeContact,
+        message: message ?? "",
         history,
         isFirstMessage: recent.length <= 1,
         allowAi: true,
