@@ -40,6 +40,11 @@ export const LOG_TYPES = [
     label: "Transcription",
     description: "A voice message could not be transcribed.",
   },
+  {
+    value: "knowledge_base",
+    label: "Knowledge Base",
+    description: "A Knowledge Base file could not be processed or re-indexed.",
+  },
 ] as const;
 
 export type BotLogType = (typeof LOG_TYPES)[number]["value"];

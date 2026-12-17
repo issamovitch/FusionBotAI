@@ -11,3 +11,24 @@ export const KB_EMBEDDING_MODELS = {
   gemini: "gemini-embedding-001",
   zai: "embedding-3",
 } as const;
+
+export type KnowledgeFileKind = "pdf" | "docx" | "txt";
+
+export const KB_ALLOWED_FILE_LABEL = "PDF, DOCX and TXT";
+
+export function knowledgeFileKindFromName(name: string): KnowledgeFileKind | null {
+  const match = /\.([A-Za-z0-9]+)$/.exec(name.trim());
+  const extension = match?.[1]?.toLowerCase() ?? "";
+  if (extension === "pdf") return "pdf";
+  if (extension === "docx") return "docx";
+  if (extension === "txt") return "txt";
+  return null;
+}
+
+export function knowledgeMimeForKind(kind: KnowledgeFileKind): string {
+  if (kind === "pdf") return "application/pdf";
+  if (kind === "docx") {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
+  return "text/plain";
+}

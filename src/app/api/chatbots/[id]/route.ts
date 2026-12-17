@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import {
   validateProviderKey,
@@ -15,6 +15,7 @@ import { apiUser, jsonError } from "@/lib/auth-guard";
 import { CHATBOT_SELECT, toChatbotRow } from "@/lib/chatbots";
 import { db } from "@/lib/db";
 import { deleteBotUploads } from "@/lib/flows/uploads";
+import { processBotKnowledgeFiles } from "@/lib/knowledge/process";
 import { encryptSecret } from "@/lib/secrets";
 import {
   chatbotConfigSchema,
@@ -149,6 +150,25 @@ export async function PATCH(request: Request, { params }: Params) {
       },
       select: CHATBOT_SELECT,
     });
+
+    // Changing the AI provider or saving a new key invalidates every Knowledge
+    // Base embedding; re-index all files automatically in the background.
+    const providerOrKeyChanged =
+      existing.aiAccess !== access ||
+      existing.aiProvider !== provider ||
+      Boolean(data.apiKey);
+    if (providerOrKeyChanged && access !== "free") {
+      const kbFileCount = await db.knowledgeFile.count({
+        where: { botId: existing.id },
+      });
+      if (kbFileCount > 0) {
+        await db.knowledgeFile.updateMany({
+          where: { botId: existing.id },
+          data: { status: "processing", error: null, processedAt: null },
+        });
+        after(() => processBotKnowledgeFiles(existing.id));
+      }
+    }
 
     return NextResponse.json({ ok: true, chatbot: toChatbotRow(chatbot) });
   }

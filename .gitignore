@@ -44,6 +44,9 @@ yarn-error.log*
 !/public/uploads/preview/
 !/public/uploads/preview/sample-voice.mp3
 
+# Knowledge Base uploads (private server storage, not in git)
+/storage/knowledge/*
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

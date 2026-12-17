@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ContactsTable } from "@/components/chatbots/contacts-table";
 import { ConnectionsPanel } from "@/components/chatbots/connections-panel";
 import { FilesManager } from "@/components/chatbots/files-manager";
+import { KnowledgeBasePanel } from "@/components/chatbots/knowledge-base-panel";
 import { ShareDialog } from "@/components/chatbots/share-dialog";
 import { StylePanel } from "@/components/chatbots/style-panel";
 import { ToolsPanel } from "@/components/chatbots/tools-panel";
@@ -344,6 +345,8 @@ export function ChatbotView({
       <StylePanel chatbot={bot} onSaved={setBot} />
     ) : activeTab === "Tools" ? (
       <ToolsPanel chatbot={bot} onSaved={setBot} />
+    ) : activeTab === "Knowledge Base" ? (
+      <KnowledgeBasePanel botId={bot.id} />
     ) : (
       <EmptyPanel title={activeTab} />
     );
