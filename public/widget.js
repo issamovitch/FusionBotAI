@@ -145,18 +145,20 @@
     ".fb-launcher:focus-visible{outline:3px solid rgba(255,255,255,.85);outline-offset:3px}",
     ".fb-launcher-icon{display:flex;align-items:center;justify-content:center;color:#fff}",
     ".fb-launcher-logo{position:absolute;inset:0;width:100%;height:100%;border-radius:var(--fb-launcher-radius,999px);object-fit:cover;pointer-events:none}",
-    ".fb-greeting{position:absolute;right:0;bottom:76px;display:none;align-items:flex-start;gap:6px;max-width:260px;padding:10px 8px 10px 12px;border-radius:var(--fb-bubble-radius,16px);background:var(--fb-panel-bg,#fff);color:var(--fb-panel-text,#18181b);border:1px solid var(--fb-panel-border,#e4e4e7);box-shadow:0 12px 30px -12px rgba(15,23,42,.35);font-size:13px;line-height:1.4;opacity:0;transform:translateY(6px);transition:opacity .18s ease,transform .18s ease}",
-    ".fb-greeting.fb-show{display:flex;opacity:1;transform:translateY(0)}",
+    ".fb-greeting{position:absolute;right:0;bottom:76px;display:none;align-items:flex-start;gap:8px;width:max-content;max-width:min(260px,calc(100vw - 40px));padding:9px 8px 9px 10px;border-radius:var(--fb-bubble-radius,16px);background:var(--fb-panel-bg,#fff);color:var(--fb-panel-text,#18181b);border:1px solid var(--fb-panel-border,#e4e4e7);box-shadow:0 12px 30px -12px rgba(15,23,42,.35);font-size:13px;line-height:1.35;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(6px);transition:opacity .18s ease,transform .18s ease,visibility .18s}",
+    ".fb-greeting.fb-show{display:flex;opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0)}",
     "#fb-widget.fb-left .fb-greeting{right:auto;left:0}",
-    ".fb-greeting-text{flex:1;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;white-space:pre-wrap}",
-    ".fb-greeting-text:hover{text-decoration:underline}",
-    ".fb-greeting-close{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:20px;height:20px;margin:-2px 0 0;padding:0;border:0;border-radius:999px;background:transparent;color:inherit;opacity:.55;cursor:pointer}",
+    ".fb-greeting-open{display:flex;align-items:flex-start;gap:8px;flex:1;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}",
+    ".fb-greeting-avatar{width:22px;height:22px;flex:0 0 22px;border-radius:999px;object-fit:cover;background:rgba(127,127,127,.12);box-shadow:0 0 0 1px var(--fb-panel-border,#e4e4e7)}",
+    ".fb-greeting-text{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:break-word}",
+    ".fb-greeting-open:hover .fb-greeting-text{text-decoration:underline}",
+    ".fb-greeting-close{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:20px;height:20px;margin:-1px 0 0;padding:0;border:0;border-radius:999px;background:transparent;color:inherit;opacity:.55;cursor:pointer}",
     ".fb-greeting-close:hover{opacity:1;background:rgba(127,127,127,.15)}",
     ".fb-panel{position:absolute;right:0;bottom:84px;width:var(--fb-panel-w,400px);height:var(--fb-panel-h,620px);max-width:calc(100vw - 40px);max-height:calc(100vh - 130px);overflow:hidden;border-radius:var(--fb-panel-radius,18px);background:var(--fb-panel-bg,#fff);border:1px solid var(--fb-panel-border,#e4e4e7);box-shadow:0 28px 70px -24px rgba(15,23,42,.4);opacity:0;visibility:hidden;transform:translateY(14px) scale(.985);transition:opacity .18s ease,transform .18s ease,visibility .18s}",
     "#fb-widget.fb-left .fb-panel{right:auto;left:0}",
     ".fb-panel.fb-open{opacity:1;visibility:visible;transform:translateY(0) scale(1)}",
     ".fb-frame{display:block;width:100%;height:100%;border:0;background:var(--fb-panel-bg,#fff)}",
-    "@media (max-width:520px){#fb-widget{right:16px;bottom:16px}#fb-widget.fb-left{right:auto;left:16px}.fb-panel{position:fixed;inset:0;width:auto;height:100%;max-width:none;max-height:none;border:0;border-radius:0}#fb-widget.fb-left .fb-panel{right:0;left:0}#fb-widget.fb-is-open .fb-launcher{display:none}.fb-greeting{bottom:84px;max-width:calc(100vw - 32px)}}",
+    "@media (max-width:520px){#fb-widget{right:16px;bottom:16px}#fb-widget.fb-left{right:auto;left:16px}.fb-panel{position:fixed;inset:0;width:auto;height:100%;max-width:none;max-height:none;border:0;border-radius:0}#fb-widget.fb-left .fb-panel{right:0;left:0}#fb-widget.fb-is-open .fb-launcher{display:none}.fb-greeting{bottom:84px;max-width:min(260px,calc(100vw - 32px))}}",
     "@media (prefers-reduced-motion:reduce){.fb-launcher,.fb-panel,.fb-greeting{transition:none}}",
   ].join("");
 
@@ -172,7 +174,10 @@
   root.innerHTML =
     '<section class="fb-panel" role="dialog" aria-label="Chat"></section>' +
     '<div class="fb-greeting" role="status" aria-live="polite">' +
-    '<button class="fb-greeting-text" type="button"></button>' +
+    '<button class="fb-greeting-open" type="button">' +
+    '<img class="fb-greeting-avatar" alt="" />' +
+    '<span class="fb-greeting-text"></span>' +
+    '</button>' +
     '<button class="fb-greeting-close" type="button" aria-label="Close greeting">' +
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
     '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' +
@@ -192,6 +197,8 @@
   var launcher = root.querySelector(".fb-launcher");
   var icon = root.querySelector(".fb-launcher-icon");
   var greetingEl = root.querySelector(".fb-greeting");
+  var greetingOpen = root.querySelector(".fb-greeting-open");
+  var greetingAvatar = root.querySelector(".fb-greeting-avatar");
   var greetingText = root.querySelector(".fb-greeting-text");
   var greetingClose = root.querySelector(".fb-greeting-close");
   var frame = null;
@@ -366,7 +373,7 @@
     }, delay * 1000);
   }
 
-  greetingText.addEventListener("click", function () {
+  greetingOpen.addEventListener("click", function () {
     if (blocked) return;
     hideGreeting();
     openWidget();
@@ -374,6 +381,7 @@
 
   greetingClose.addEventListener("click", function (event) {
     event.stopPropagation();
+    markGreeted();
     hideGreeting();
     if (mounted) launcher.focus();
   });
@@ -467,6 +475,14 @@
       "--fb-panel-border",
       dark ? "#3f3f46" : "#e4e4e7",
     );
+
+    var avatarSrc = (bot && bot.avatarUrl) || DEFAULT_LOGO;
+    greetingAvatar.onerror = function () {
+      greetingAvatar.onerror = null;
+      greetingAvatar.src = DEFAULT_LOGO;
+    };
+    greetingAvatar.src =
+      avatarSrc.charAt(0) === "/" ? origin + avatarSrc : avatarSrc;
 
     var src =
       theme.launcherIconUrl || (bot && bot.avatarUrl) || DEFAULT_LOGO;
