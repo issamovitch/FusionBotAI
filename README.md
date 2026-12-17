@@ -782,11 +782,24 @@ Products are never stored here — Stripe is the source of products.
   exact token and verifies the signature, so a link can't be edited to show
   another bot, and deleting it revokes it immediately.
 - Before rendering, the page probes the target with `fetchPublic`
-  (`src/lib/embed-check.ts`). If `X-Frame-Options` or CSP `frame-ancestors`
-  blocks framing, a friendly placeholder shows the site name, the note
+  (`src/lib/embed-check.ts`). If the site allows framing, it is shown directly
+  in an iframe.
+- If `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the server
+  fetches the page HTML for a safe proxy fallback (`src/lib/magic-preview.ts`):
+  same SSRF guard as link previews, `http`/`https` only, 10 s timeout, 5 MB
+  body cap, max 3 redirects. The HTML gets `<base href="…">` at the top of
+  `<head>` and blocking `http-equiv` CSP/X-Frame-Options meta tags are removed,
+  then renders in an iframe via `srcdoc` with sandbox
+  `allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox` and
+  **without** `allow-same-origin`. Successful HTML is cached in memory for 10
+  minutes per URL. A dismissible banner at the top reads
+  **"Demo preview of {site} with {bot name}. Some parts of the site may not
+  work in preview."** The bot widget is always injected on the outer demo page,
+  never inside the proxied HTML.
+- If the proxied fetch fails (site down, blocked by SSRF guard, non-HTML, too
+  large or timed out), the friendly placeholder shows the site name, the note
   **"This site can't be previewed live"**, an explanation, an **Open in a new
-  tab** button, and the widget stays available. Probe/network failures fall
-  through to trying the iframe directly.
+  tab** button, and the widget stays available.
 - The generated links list shows each URL with copy, open and delete actions.
 
 ### QR Code

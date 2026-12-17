@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
+import { DemoPreviewBanner } from "@/components/widget/demo-preview-banner";
 import { InjectWidget } from "@/components/widget/inject-widget";
 import { appBaseUrl } from "@/lib/app-url";
 import { checkEmbeddable } from "@/lib/embed-check";
 import { resolveMagicLink } from "@/lib/magic-links";
+import { fetchProxiedPreview } from "@/lib/magic-preview";
 
 export const dynamic = "force-dynamic";
 
@@ -45,8 +47,9 @@ async function requestOrigin(): Promise<string> {
 
 /**
  * Magic Link page: shows the target website full-screen and overlays this
- * chatbot's widget. When the target blocks iframes, a friendly placeholder is
- * shown instead while the widget stays available.
+ * chatbot's widget. When the target blocks iframes, a safely proxied HTML copy
+ * is rendered in a sandboxed srcdoc iframe; the placeholder only appears when
+ * fetching that page fails.
  */
 export default async function MagicLinkPage(props: PageProps<"/demo/[token]">) {
   const { token } = await props.params;
@@ -56,6 +59,17 @@ export default async function MagicLinkPage(props: PageProps<"/demo/[token]">) {
   const appOrigin = await requestOrigin();
   const embed = await checkEmbeddable(link.targetUrl, appOrigin);
   const site = siteLabel(link.targetUrl);
+
+  let proxiedHtml: string | null = null;
+  let proxyFailure: string | null = null;
+  if (!embed.embeddable) {
+    const proxied = await fetchProxiedPreview(link.targetUrl);
+    if (proxied.ok) {
+      proxiedHtml = proxied.html;
+    } else {
+      proxyFailure = proxied.reason;
+    }
+  }
 
   return (
     <>
@@ -67,6 +81,17 @@ export default async function MagicLinkPage(props: PageProps<"/demo/[token]">) {
             className="h-full w-full border-0"
             allow="clipboard-write; camera; microphone"
             referrerPolicy="no-referrer-when-downgrade"
+          />
+        </main>
+      ) : proxiedHtml ? (
+        <main className="h-dvh w-full overflow-hidden bg-white">
+          <DemoPreviewBanner site={site} botName={link.bot.name} />
+          <iframe
+            srcDoc={proxiedHtml}
+            title={`Preview of ${site} with ${link.bot.name} chat widget`}
+            className="h-full w-full border-0"
+            sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="no-referrer"
           />
         </main>
       ) : (
@@ -88,7 +113,8 @@ export default async function MagicLinkPage(props: PageProps<"/demo/[token]">) {
               This site can&apos;t be previewed live
             </p>
             <p className="mt-1.5 text-sm leading-relaxed text-zinc-500">
-              {embed.reason ||
+              {proxyFailure ||
+                embed.reason ||
                 "The website blocks being embedded inside another page."}
             </p>
             <p className="mt-4 text-sm leading-relaxed text-zinc-600">

@@ -305,9 +305,16 @@ remains the source of products.
   shows the target site full-screen in an iframe with the bot's widget injected on top. The token is
   signed over the link id, bot id and URL (HMAC-SHA256 with `SESSION_SECRET`) and checked against the
   stored `MagicLink` row, so it can't be edited to show another bot and deleting it revokes it. When
-  `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the page shows a friendly placeholder
-  with the site name, "This site can't be previewed live", an open-in-new-tab button, and the widget
-  still available. The list supports copy, open and delete.
+  `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the server fetches the page HTML through
+  the SSRF-guarded public fetcher (http/https, 10 s timeout, 5 MB cap, max 3 redirects), inserts
+  `<base href>` at the top of `<head>`, removes blocking `meta http-equiv` CSP/X-Frame-Options tags,
+  and renders it in a `srcdoc` iframe sandboxed with `allow-scripts allow-forms allow-popups
+  allow-popups-to-escape-sandbox` but without `allow-same-origin`. Fetched HTML is cached for 10
+  minutes per URL; the widget stays on the outer demo page with a dismissible top banner ("Demo
+  preview of {site} with {bot name}. Some parts of the site may not work in preview."). If the proxied
+  fetch fails (site down, blocked, not HTML, too large, timed out), the friendly placeholder with the
+  site name, "This site can't be previewed live" and an open-in-new-tab button is shown. The list
+  supports copy, open and delete.
 - **QR Code:** choose the target (widget page `/widget/[publicId]` or full-screen chatbot
   `/chatbot/[publicId]`), size (128/256/384/512 px), foreground and background colors, and preview.
   Download PNG or SVG. Encoding is local in `src/lib/qr.ts` (no dependency).
