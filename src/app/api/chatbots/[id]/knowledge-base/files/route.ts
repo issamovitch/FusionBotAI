@@ -134,6 +134,8 @@ export async function POST(request: Request, { params }: Params) {
         size: bytes.byteLength,
         storageName,
         status: "processing",
+        processingStartedAt: new Date(),
+        processingAttempts: 1,
       },
       select: KNOWLEDGE_FILE_SELECT,
     });

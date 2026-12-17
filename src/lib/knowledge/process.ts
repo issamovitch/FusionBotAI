@@ -30,6 +30,9 @@ import { readKnowledgeUpload } from "@/lib/knowledge/storage";
 const CHUNK_TARGET_TOKENS = 800;
 const CHUNK_OVERLAP_TOKENS = 100;
 const INSERT_BATCH_SIZE = 100;
+export const STUCK_PROCESSING_MS = 10 * 60 * 1000;
+export const PROCESSING_INTERRUPTED_MESSAGE =
+  "Processing was interrupted. Click Re-index to try again.";
 
 function plainFailureReason(error: unknown): string {
   if (error instanceof KnowledgeExtractionError) return error.message;
@@ -61,7 +64,13 @@ export async function markKnowledgeFileProcessing(
 ): Promise<KnowledgeFileRow | null> {
   const updated = await db.knowledgeFile.updateMany({
     where: { id: fileId },
-    data: { status: "processing", error: null, processedAt: null },
+    data: {
+      status: "processing",
+      error: null,
+      processedAt: null,
+      processingStartedAt: new Date(),
+      processingAttempts: 1,
+    },
   });
   if (updated.count === 0) return null;
   const row = await db.knowledgeFile.findUnique({
@@ -76,7 +85,13 @@ export async function markBotKnowledgeFilesProcessing(
 ): Promise<number> {
   const updated = await db.knowledgeFile.updateMany({
     where: { botId },
-    data: { status: "processing", error: null, processedAt: null },
+    data: {
+      status: "processing",
+      error: null,
+      processedAt: null,
+      processingStartedAt: new Date(),
+      processingAttempts: 1,
+    },
   });
   return updated.count;
 }
@@ -130,7 +145,7 @@ export async function processKnowledgeFile(fileId: string): Promise<void> {
       );
     }
 
-    const text = extractKnowledgeText(kind, bytes);
+    const text = await extractKnowledgeText(kind, bytes);
     if (!text.trim()) {
       throw new KnowledgeExtractionError("No text found in this file");
     }
@@ -188,6 +203,7 @@ export async function processKnowledgeFile(fileId: string): Promise<void> {
             embeddingProvider: embedding.provider,
             embeddingModel: embedding.model,
             processedAt: new Date(),
+            processingStartedAt: null,
           },
         });
       },
@@ -205,6 +221,7 @@ export async function processKnowledgeFile(fileId: string): Promise<void> {
           embeddingProvider: null,
           embeddingModel: null,
           processedAt: new Date(),
+          processingStartedAt: null,
         },
       })
       .catch(() => ({ count: 0 }));
@@ -231,4 +248,78 @@ export async function processBotKnowledgeFiles(botId: string): Promise<void> {
   for (const file of files) {
     await processKnowledgeFile(file.id);
   }
+}
+
+/**
+ * Recovers files left on Processing for more than 10 minutes (for example
+ * after a server restart). The first time a file is requeued it gets one more
+ * attempt; if it is stuck again, it is marked Failed and logged.
+ */
+export async function recoverStuckKnowledgeFiles(
+  now: Date = new Date(),
+): Promise<{ requeuedIds: string[]; failedCount: number }> {
+  const cutoff = new Date(now.getTime() - STUCK_PROCESSING_MS);
+  const stuckFiles = await db.knowledgeFile.findMany({
+    where: {
+      status: "processing",
+      OR: [
+        { processingStartedAt: { lte: cutoff } },
+        { processingStartedAt: null, updatedAt: { lte: cutoff } },
+      ],
+    },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      botId: true,
+      name: true,
+      processingAttempts: true,
+    },
+  });
+
+  const requeuedIds: string[] = [];
+  let failedCount = 0;
+
+  for (const file of stuckFiles) {
+    if (file.processingAttempts < 2) {
+      const updated = await db.knowledgeFile.updateMany({
+        where: { id: file.id, status: "processing" },
+        data: {
+          status: "processing",
+          error: null,
+          processedAt: null,
+          processingStartedAt: now,
+          processingAttempts: 2,
+        },
+      });
+      if (updated.count > 0) requeuedIds.push(file.id);
+      continue;
+    }
+
+    const updated = await db.knowledgeFile.updateMany({
+      where: { id: file.id, status: "processing" },
+      data: {
+        status: "failed",
+        error: PROCESSING_INTERRUPTED_MESSAGE,
+        chunkCount: 0,
+        embeddingProvider: null,
+        embeddingModel: null,
+        processedAt: now,
+        processingStartedAt: null,
+      },
+    });
+    if (updated.count > 0) {
+      failedCount += 1;
+      await db.knowledgeChunk
+        .deleteMany({ where: { fileId: file.id } })
+        .catch(() => undefined);
+      await logBotEvent({
+        botId: file.botId,
+        type: "knowledge_base",
+        level: "error",
+        message: `Knowledge Base file “${file.name}” failed: ${PROCESSING_INTERRUPTED_MESSAGE}`,
+      });
+    }
+  }
+
+  return { requeuedIds, failedCount };
 }

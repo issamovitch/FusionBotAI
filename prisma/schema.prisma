@@ -267,6 +267,10 @@ model KnowledgeFile {
   /// processing | ready | failed
   status            String    @default("processing")
   error             String?
+  /// When the current processing run started (used to recover stuck files).
+  processingStartedAt DateTime?
+  /// 1 = initial run, 2 = requeued once after being stuck.
+  processingAttempts Int      @default(0)
   chunkCount        Int       @default(0)
   /// Provider/model that embedded this file's chunks at 1024 dimensions.
   embeddingProvider String?

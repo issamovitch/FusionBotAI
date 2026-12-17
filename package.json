@@ -24,6 +24,7 @@
     "cheerio": "^1.2.0",
     "flag-icons": "^7.6.0",
     "jose": "^6.2.18",
+    "mammoth": "^1.13.1",
     "next": "16.4.6",
     "nextjs-toploader": "^3.9.17",
     "nodemailer": "^10.6.1",
@@ -35,6 +36,7 @@
     "server-only": "^0.0.1",
     "tsx": "^4.23.15",
     "ua-parser-js": "^2.0.11",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

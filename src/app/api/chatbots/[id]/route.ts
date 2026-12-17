@@ -15,7 +15,10 @@ import { apiUser, jsonError } from "@/lib/auth-guard";
 import { CHATBOT_SELECT, toChatbotRow } from "@/lib/chatbots";
 import { db } from "@/lib/db";
 import { deleteBotUploads } from "@/lib/flows/uploads";
-import { processBotKnowledgeFiles } from "@/lib/knowledge/process";
+import {
+  markBotKnowledgeFilesProcessing,
+  processBotKnowledgeFiles,
+} from "@/lib/knowledge/process";
 import { encryptSecret } from "@/lib/secrets";
 import {
   chatbotConfigSchema,
@@ -162,10 +165,7 @@ export async function PATCH(request: Request, { params }: Params) {
         where: { botId: existing.id },
       });
       if (kbFileCount > 0) {
-        await db.knowledgeFile.updateMany({
-          where: { botId: existing.id },
-          data: { status: "processing", error: null, processedAt: null },
-        });
+        await markBotKnowledgeFilesProcessing(existing.id);
         after(() => processBotKnowledgeFiles(existing.id));
       }
     }

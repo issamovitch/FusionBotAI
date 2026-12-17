@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { apiUser, jsonError } from "@/lib/auth-guard";
 import { findOwnedBot } from "@/lib/chatbots";
@@ -9,6 +9,10 @@ import {
   KB_MAX_FILE_SIZE_BYTES,
   KB_MAX_FILE_SIZE_MB,
 } from "@/lib/knowledge/config";
+import {
+  processKnowledgeFile,
+  recoverStuckKnowledgeFiles,
+} from "@/lib/knowledge/process";
 import {
   KNOWLEDGE_FILE_SELECT,
   toKnowledgeFileRow,
@@ -38,6 +42,12 @@ export async function GET(_request: Request, { params }: Params) {
     },
   });
   if (!bot) return jsonError("Chatbot not found", 404);
+
+  // Requeue files stuck in Processing after an interrupted background run.
+  const recovery = await recoverStuckKnowledgeFiles();
+  for (const stuckId of recovery.requeuedIds) {
+    after(() => processKnowledgeFile(stuckId));
+  }
 
   const files = await db.knowledgeFile.findMany({
     where: { botId },

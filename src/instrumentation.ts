@@ -30,4 +30,26 @@ export async function register() {
     // Never block server startup on this cleanup.
     console.error("[startup] could not reset interrupted crawls:", error);
   }
+
+  try {
+    const { processKnowledgeFile, recoverStuckKnowledgeFiles } = await import(
+      "@/lib/knowledge/process"
+    );
+    const recovery = await recoverStuckKnowledgeFiles();
+    for (const fileId of recovery.requeuedIds) {
+      void processKnowledgeFile(fileId).catch((error) => {
+        console.error(
+          `[startup] could not requeue Knowledge Base file ${fileId}:`,
+          error instanceof Error ? error.message : "unknown error",
+        );
+      });
+    }
+    if (recovery.requeuedIds.length > 0 || recovery.failedCount > 0) {
+      console.log(
+        `[startup] Knowledge Base recovery: ${recovery.requeuedIds.length} requeued, ${recovery.failedCount} marked failed`,
+      );
+    }
+  } catch (error) {
+    console.error("[startup] could not recover Knowledge Base files:", error);
+  }
 }

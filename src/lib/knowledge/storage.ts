@@ -86,7 +86,19 @@ export function validateKnowledgeFileBytes(
     const header = Buffer.from(bytes.subarray(0, 1024)).toString("latin1");
     if (!header.includes("%PDF-")) return "That file is not a valid PDF.";
   } else if (kind === "docx") {
-    if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    const isZip =
+      bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+    const isOle =
+      bytes.length >= 8 &&
+      bytes[0] === 0xd0 &&
+      bytes[1] === 0xcf &&
+      bytes[2] === 0x11 &&
+      bytes[3] === 0xe0 &&
+      bytes[4] === 0xa1 &&
+      bytes[5] === 0xb1 &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0xe1;
+    if (!isZip && !isOle) {
       return "That file is not a valid DOCX file.";
     }
   } else {
