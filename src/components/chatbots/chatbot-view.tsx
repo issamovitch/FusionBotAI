@@ -23,6 +23,10 @@ import {
   IconX,
 } from "@/components/ui/icons";
 import type { ChatbotRow, ChatbotStatus } from "@/lib/chatbots";
+import {
+  chatbotEmbedSnippet,
+  chatbotShareLinks,
+} from "@/lib/chatbot-share";
 import type { ContactRow } from "@/lib/contacts";
 import type { BotFile } from "@/lib/flows/files";
 import type {
@@ -260,30 +264,18 @@ export function ChatbotView({
       title: "Embed this chatbot",
       description:
         "Paste this snippet before the closing </body> tag on every page where the widget should appear.",
-      value: `<script src="${origin}/widget.js" data-bot="${bot.publicId}" async></script>`,
+      value: chatbotEmbedSnippet(origin, bot.publicId),
     });
   }
 
   function openShare() {
     const origin = window.location.origin;
-    const publicId = encodeURIComponent(bot.publicId);
     setDialog({
       type: "share",
       title: "Share this chatbot",
       description:
         "Use the widget page for the floating chat bubble, or the full-screen page for the chatbot alone.",
-      links: [
-        {
-          label: "Widget page",
-          value: `${origin}/widget/${publicId}`,
-          openHref: `/widget/${publicId}`,
-        },
-        {
-          label: "Full-screen chatbot",
-          value: `${origin}/chatbot/${publicId}`,
-          openHref: `/chatbot/${publicId}`,
-        },
-      ],
+      links: chatbotShareLinks(origin, bot.publicId),
     });
   }
 

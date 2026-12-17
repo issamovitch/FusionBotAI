@@ -25,6 +25,11 @@ import {
   IconUser,
   IconX,
 } from "@/components/ui/icons";
+import {
+  chatbotEmbedSnippet,
+  chatbotShareLinks,
+  type ChatbotShareLink,
+} from "@/lib/chatbot-share";
 import { languageName, contactDisplayName, type ContactRow } from "@/lib/contacts";
 import { useRealtime } from "@/lib/realtime/use-realtime";
 import { playMessageSound } from "@/lib/sound";
@@ -127,7 +132,8 @@ export function ContactDetail({
     type: "code" | "share";
     title: string;
     description: string;
-    value: string;
+    value?: string;
+    links?: ChatbotShareLink[];
     openHref?: string;
   } | null>(null);
 
@@ -138,7 +144,7 @@ export function ContactDetail({
       title: "Embed this chatbot",
       description:
         "Paste this snippet before the closing </body> tag on every page where the widget should appear.",
-      value: `<script src="${origin}/widget.js" data-bot="${chatbot.publicId}" async></script>`,
+      value: chatbotEmbedSnippet(origin, chatbot.publicId),
     });
   }
 
@@ -148,9 +154,8 @@ export function ContactDetail({
       type: "share",
       title: "Share this chatbot",
       description:
-        "Anyone with this link can open the chatbot on a full-screen page.",
-      value: `${origin}/chatbot/${chatbot.publicId}`,
-      openHref: `/chatbot/${chatbot.publicId}`,
+        "Use the widget page for the floating chat bubble, or the full-screen page for the chatbot alone.",
+      links: chatbotShareLinks(origin, chatbot.publicId),
     });
   }
 
@@ -494,6 +499,7 @@ export function ContactDetail({
           title={dialog.title}
           description={dialog.description}
           value={dialog.value}
+          links={dialog.links}
           openHref={dialog.openHref}
           onClose={() => setDialog(null)}
         />
