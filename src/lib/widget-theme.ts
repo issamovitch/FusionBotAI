@@ -487,6 +487,8 @@ export function widgetThemeCss(input: WidgetTheme): string {
     `.fb-record{background:var(--fb-input-bg);color:var(--fb-muted);border-color:var(--fb-border);border-radius:var(--fb-radius-sm);}`,
     `.fb-record.fb-recording{background:#fef2f2;color:#dc2626;border-color:#fecaca;}`,
     `.fb-menu{background:var(--fb-panel-bg);border-color:var(--fb-border);color:var(--fb-text);}`,
+    `.fb-menu .fb-menu-item{color:var(--fb-text);}`,
+    `.fb-menu .fb-menu-item:hover{background:color-mix(in srgb, var(--fb-text) 8%, transparent);}`,
     `.fb-menu-danger{color:#dc2626;}`,
     `.fb-notice{background:var(--fb-notice-bg);color:var(--fb-notice-text);border-color:var(--fb-notice-border);}`,
     `.fb-recording-bar{background:#fef2f2;color:#b91c1c;border-color:#fecaca;}`,
