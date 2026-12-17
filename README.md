@@ -797,20 +797,22 @@ Products are never stored here — Stripe is the source of products.
   exact token and verifies the signature, so a link can't be edited to show
   another bot, and deleting it revokes it immediately.
 - The demo page is served as a raw HTML response so the site's scripts run
-  normally. It probes the target with `fetchPublic` (`src/lib/embed-check.ts`);
-  if the site allows framing, the target fills the page in a normal iframe with
-  the widget injected on top using `/widget.js`.
-- If `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the server
-  fetches the page HTML (`src/lib/magic-preview.ts`) with the same SSRF guard
-  as link previews, `http`/`https` only, 10 s timeout, 5 MB body cap and max 3
-  redirects. The HTML gets `<base href="…">` at the top of `<head>` so relative
-  images, CSS, scripts and links load from the original site, and blocking
-  `http-equiv` CSP/X-Frame-Options meta tags are removed. That HTML is rendered
-  directly in the demo page (not inside a sandboxed iframe) so the site's own
-  scripts execute, with the dismissible top banner **"Demo preview of {site}
-  with {bot name}. Some parts of the site may not work in preview."** and the
-  bot widget injected on top. Successful HTML is cached in memory for 10
-  minutes per URL.
+  normally. It probes the target with a plain server request (`GuzzleHttp/7`
+  User-Agent, no cookies, no `Accept-Language`, redirects followed through the
+  SSRF guard) via `fetchPublic` (`src/lib/embed-check.ts`). If the site allows
+  framing, the target fills the page in a normal iframe with the widget
+  injected on top using `/widget.js`.
+- Blocking follows the original 2024 demo exactly: any `X-Frame-Options` header,
+  or a `Content-Security-Policy` header containing `frame-ancestors`. When
+  blocked, the server fetches the page HTML (`src/lib/magic-preview.ts`) with
+  the same plain request options and SSRF guard, `http`/`https` only, 10 s
+  timeout, 5 MB body cap and max 3 redirects. The fetched HTML body is rendered
+  **as-is** (no `<base href>` insertion and no meta tag removal) inside
+  `<div id="content" style="width:100%;height:100%;overflow:auto">…</div>` on a
+  page with `html,body{height:100%;margin:0;overflow:hidden}`, plus the
+  dismissible top banner **"Demo preview of {site} with {bot name}. Some parts
+  of the site may not work in preview."** and the bot widget script loaded
+  after the content. Successful HTML is cached in memory for 10 minutes per URL.
 - If the proxied fetch fails (site down, blocked by SSRF guard, non-HTML, too
   large or timed out), the friendly placeholder shows the site name, the note
   **"This site can't be previewed live"**, an explanation, an **Open in a new

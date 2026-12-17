@@ -44,42 +44,7 @@ const BANNER_SCRIPT = `<script>
 })();
 </script>`;
 
-function lastClosingTag(html: string, tag: string): { index: number } | null {
-  const pattern = new RegExp(`</${tag}\\s*>`, "gi");
-  let last: { index: number } | null = null;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(html))) {
-    last = { index: match.index };
-  }
-  return last;
-}
-
-function injectIntoHead(html: string, content: string): string {
-  const close = lastClosingTag(html, "head");
-  if (close) {
-    return `${html.slice(0, close.index)}${content}${html.slice(close.index)}`;
-  }
-  const open = /<head\b[^>]*>/i.exec(html);
-  if (open && open.index !== undefined) {
-    const insertAt = open.index + open[0].length;
-    return `${html.slice(0, insertAt)}${content}${html.slice(insertAt)}`;
-  }
-  return `${content}${html}`;
-}
-
-function appendToDocument(html: string, content: string): string {
-  const bodyClose = lastClosingTag(html, "body");
-  if (bodyClose) {
-    return `${html.slice(0, bodyClose.index)}${content}${html.slice(bodyClose.index)}`;
-  }
-  const htmlClose = lastClosingTag(html, "html");
-  if (htmlClose) {
-    return `${html.slice(0, htmlClose.index)}${content}${html.slice(htmlClose.index)}`;
-  }
-  return `${html}${content}`;
-}
-
-/** Injects the dismissible banner and outer widget into proxied site HTML. */
+/** Renders fetched site HTML as-is inside the full-page #content container. */
 export function buildProxiedDemoHtml({
   html,
   origin,
@@ -93,12 +58,23 @@ export function buildProxiedDemoHtml({
   botName: string;
   botPublicId: string;
 }): string {
-  const withStyle = injectIntoHead(html, BANNER_STYLE);
-  const overlay =
-    bannerMarkup(site, botName) +
-    BANNER_SCRIPT +
-    widgetScriptTag(origin, botPublicId);
-  return appendToDocument(withStyle, overlay);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>${escapeHtml(`${site} with ${botName}`)}</title>
+<style>html,body{height:100%;margin:0;overflow:hidden}</style>
+${BANNER_STYLE}
+</head>
+<body>
+${bannerMarkup(site, botName)}
+<div id="content" style="width:100%;height:100%;overflow:auto">${html}</div>
+${BANNER_SCRIPT}
+${widgetScriptTag(origin, botPublicId)}
+</body>
+</html>`;
 }
 
 /** Full demo page when the target allows being shown in an iframe. */

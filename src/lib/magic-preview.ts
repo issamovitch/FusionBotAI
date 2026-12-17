@@ -154,61 +154,10 @@ async function readBodyWithLimit(response: Response): Promise<Uint8Array> {
   return merged;
 }
 
-const META_TAG_PATTERN = /<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-
-function stripBlockingMetaTags(html: string): string {
-  return html.replace(META_TAG_PATTERN, (tag) => {
-    const match =
-      /\bhttp-equiv\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(tag);
-    if (!match) return tag;
-    const value = (match[1] ?? match[2] ?? match[3] ?? "").trim().toLowerCase();
-    if (value === "content-security-policy" || value === "x-frame-options") {
-      return "";
-    }
-    return tag;
-  });
-}
-
-function escapeHtmlAttribute(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-function insertBaseTag(html: string, baseHref: string): string {
-  const baseTag = `<base href="${escapeHtmlAttribute(baseHref)}">`;
-
-  const head = /<head\b[^>]*>/i.exec(html);
-  if (head && head.index !== undefined) {
-    const insertAt = head.index + head[0].length;
-    return `${html.slice(0, insertAt)}${baseTag}${html.slice(insertAt)}`;
-  }
-
-  const htmlTag = /<html\b[^>]*>/i.exec(html);
-  if (htmlTag && htmlTag.index !== undefined) {
-    const insertAt = htmlTag.index + htmlTag[0].length;
-    return `${html.slice(0, insertAt)}<head>${baseTag}</head>${html.slice(insertAt)}`;
-  }
-
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  if (doctype && doctype.index !== undefined) {
-    const insertAt = doctype.index + doctype[0].length;
-    return `${html.slice(0, insertAt)}<head>${baseTag}</head>${html.slice(insertAt)}`;
-  }
-
-  return `<head>${baseTag}</head>${html}`;
-}
-
-function rewriteProxiedHtml(html: string, originalUrl: string): string {
-  return insertBaseTag(stripBlockingMetaTags(html), originalUrl);
-}
-
 /**
  * Fetches a page that blocks iframes so the Magic Link demo can render its
- * HTML directly on the separate DEMO_URL origin. Uses the same SSRF guard as
- * link previews. Successful HTML is cached for 10 minutes per URL.
+ * HTML body as-is directly on the separate DEMO_URL origin. Uses the same
+ * SSRF guard as link previews. Successful HTML is cached for 10 minutes per URL.
  */
 export async function fetchProxiedPreview(
   targetUrl: string,
@@ -223,12 +172,15 @@ export async function fetchProxiedPreview(
       targetUrl,
       {
         method: "GET",
-        headers: { Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8" },
+        headers: {
+          "user-agent": "GuzzleHttp/7",
+          accept: "*/*",
+        },
       },
       {
         timeoutMs: MAGIC_PREVIEW_TIMEOUT_MS,
         maxRedirects: MAGIC_PREVIEW_MAX_REDIRECTS,
-        accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        accept: "*/*",
       },
     );
   } catch (error) {
@@ -265,8 +217,7 @@ export async function fetchProxiedPreview(
     return { ok: false, reason: "The website did not return an HTML page." };
   }
 
-  const finalUrl = response.url || targetUrl;
-  const html = rewriteProxiedHtml(decoded, finalUrl);
+  const html = decoded;
   setCached(key, html);
   return { ok: true, html };
 }

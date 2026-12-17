@@ -73,7 +73,7 @@ export async function GET(request: Request, { params }: Params) {
   if (!link) return htmlResponse(buildDemoNotFoundHtml(), 404);
 
   const appOrigin = requestOrigin(request);
-  const embed = await checkEmbeddable(link.targetUrl, appOrigin);
+  const embed = await checkEmbeddable(link.targetUrl);
   const site = siteLabel(link.targetUrl);
   const shared = {
     origin: appOrigin,

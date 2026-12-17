@@ -308,15 +308,18 @@ remains the source of products.
   The token is signed over the link id, bot id and URL (HMAC-SHA256 with `SESSION_SECRET`) and checked
   against the stored `MagicLink` row, so it can't be edited to show another bot and deleting it
   revokes it. If the site allows framing, it is shown full-screen in a normal iframe with the widget
-  injected on top. When `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the server fetches
-  the page HTML through the SSRF-guarded public fetcher (http/https, 10 s timeout, 5 MB cap, max 3
-  redirects), inserts `<base href>` at the top of `<head>`, removes blocking `meta http-equiv`
-  CSP/X-Frame-Options tags, and returns that HTML directly on the demo page so the site's own scripts
-  run normally, with the widget and a dismissible top banner ("Demo preview of {site} with {bot name}.
-  Some parts of the site may not work in preview.") injected at the end. Fetched HTML is cached for 10
-  minutes per URL. If the proxied fetch fails (site down, blocked, not HTML, too large, timed out),
-  the friendly fallback card with the site name, "This site can't be previewed live" and an
-  open-in-new-tab button is shown. The list supports copy, open and delete.
+  injected on top. The probe and proxy fetch are plain server requests (generic `GuzzleHttp/7`
+  User-Agent, no cookies, no `Accept-Language`, redirects followed) through the SSRF-guarded public
+  fetcher. Blocking matches the 2024 demo: any `X-Frame-Options` header or a `Content-Security-Policy`
+  header containing `frame-ancestors`. When blocked, the server fetches the page HTML (http/https, 10 s
+  timeout, 5 MB cap, max 3 redirects) and renders the body as-is (no `<base href>` insertion, no meta
+  tag removal) in `<div id="content" style="width:100%;height:100%;overflow:auto">…</div>` on a page
+  with `html,body{height:100%;margin:0;overflow:hidden}`, with the dismissible top banner ("Demo
+  preview of {site} with {bot name}. Some parts of the site may not work in preview.") and the bot
+  widget script loaded after the content. Fetched HTML is cached for 10 minutes per URL. If the
+  proxied fetch fails (site down, blocked, not HTML, too large, timed out), the friendly fallback card
+  with the site name, "This site can't be previewed live" and an open-in-new-tab button is shown. The
+  list supports copy, open and delete.
 - **QR Code:** choose the target (widget page `/widget/[publicId]` or full-screen chatbot
   `/chatbot/[publicId]`), size (128/256/384/512 px), foreground and background colors, and preview.
   Download PNG or SVG. Encoding is local in `src/lib/qr.ts` (no dependency).
