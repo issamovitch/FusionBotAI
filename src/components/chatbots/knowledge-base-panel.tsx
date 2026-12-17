@@ -59,7 +59,6 @@ type SearchResponse = {
   provider?: AiProviderName | null;
   model?: string | null;
   threshold?: number | null;
-  skipped?: boolean;
   chunks?: SearchChunk[];
   error?: string;
 };
@@ -620,80 +619,68 @@ export function KnowledgeBasePanel({ botId }: { botId: string }) {
           ) : null}
           {searchResult ? (
             <div className="mt-4 space-y-2.5">
-              {searchResult.skipped ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+                <span>
+                  Top {KB_SEARCH_LIMIT} chunks
+                  {typeof searchResult.threshold === "number"
+                    ? ` · relevance threshold ${formatScore(
+                        searchResult.threshold,
+                      )}`
+                    : ""}
+                </span>
+                {searchResult.provider ? (
+                  <span>
+                    {providerLabel(searchResult.provider)}
+                    {searchResult.model ? ` · ${searchResult.model}` : ""}
+                  </span>
+                ) : null}
+              </div>
+              {(searchResult.chunks ?? []).length === 0 ? (
                 <p className="rounded-lg border border-dashed border-zinc-200 px-3.5 py-3 text-xs text-zinc-500">
-                  Greetings and very short messages do not search the Knowledge
-                  Base, so nothing is sent to the AI.
+                  No matching chunks found. Upload and process files for this
+                  chatbot&apos;s current AI provider to search them here.
                 </p>
               ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-                    <span>
-                      Top {KB_SEARCH_LIMIT} chunks
-                      {typeof searchResult.threshold === "number"
-                        ? ` · relevance threshold ${formatScore(
-                            searchResult.threshold,
-                          )}`
-                        : ""}
-                    </span>
-                    {searchResult.provider ? (
-                      <span>
-                        {providerLabel(searchResult.provider)}
-                        {searchResult.model
-                          ? ` · ${searchResult.model}`
-                          : ""}
-                      </span>
-                    ) : null}
-                  </div>
-                  {(searchResult.chunks ?? []).length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-zinc-200 px-3.5 py-3 text-xs text-zinc-500">
-                      No matching chunks found. Upload and process files for
-                      this chatbot&apos;s current AI provider to search them
-                      here.
-                    </p>
-                  ) : (
-                    <ul className="space-y-2">
-                      {(searchResult.chunks ?? []).map((chunk) => (
-                        <li
-                          key={chunk.id}
-                          className={`rounded-xl border p-3.5 ${
-                            chunk.passesThreshold
-                              ? "border-emerald-200 bg-emerald-50/40"
-                              : "border-zinc-200 bg-zinc-50/70"
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p
-                                className="truncate text-sm font-semibold text-zinc-800"
-                                title={chunk.fileName}
-                              >
-                                {chunk.fileName}
-                              </p>
-                              <p className="mt-0.5 text-[11px] text-zinc-500">
-                                Relevance score {formatScore(chunk.score)}
-                              </p>
-                            </div>
-                            <span
-                              className={
-                                chunk.passesThreshold
-                                  ? "inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
-                                  : "inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 ring-1 ring-zinc-200"
-                              }
-                            >
-                              {chunk.passesThreshold
-                                ? "Pass — would be sent to AI"
-                                : "Fail — not sent to AI"}
-                            </span>
-                          </div>
-                          <p className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-700">
-                            {chunk.content}
+                <ul className="space-y-2">
+                  {(searchResult.chunks ?? []).map((chunk) => (
+                    <li
+                      key={chunk.id}
+                      className={`rounded-xl border p-3.5 ${
+                        chunk.passesThreshold
+                          ? "border-emerald-200 bg-emerald-50/40"
+                          : "border-zinc-200 bg-zinc-50/70"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p
+                            className="truncate text-sm font-semibold text-zinc-800"
+                            title={chunk.fileName}
+                          >
+                            {chunk.fileName}
                           </p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
+                          <p className="mt-0.5 text-[11px] text-zinc-500">
+                            Relevance score {formatScore(chunk.score)}
+                          </p>
+                        </div>
+                        <span
+                          className={
+                            chunk.passesThreshold
+                              ? "inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
+                              : "inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 ring-1 ring-zinc-200"
+                          }
+                        >
+                          {chunk.passesThreshold
+                            ? "Pass — would be sent to AI"
+                            : "Fail — not sent to AI"}
+                        </span>
+                      </div>
+                      <p className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-700">
+                        {chunk.content}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           ) : null}

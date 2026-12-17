@@ -36,8 +36,6 @@ export type KnowledgeSearchResult = {
   provider: AiProviderName | null;
   model: string | null;
   threshold: number | null;
-  /** True when the message was too trivial (for example "hi") to search. */
-  skipped: boolean;
   /** Top chunks, ordered by similarity, including ones below the threshold. */
   chunks: KnowledgeSearchChunk[];
 };
@@ -47,35 +45,8 @@ export function emptyKnowledgeSearchResult(): KnowledgeSearchResult {
     provider: null,
     model: null,
     threshold: null,
-    skipped: false,
     chunks: [],
   };
-}
-
-const TRIVIAL_QUERY_PATTERNS = [
-  /^(?:hi+|hello+|hey+|hiya|howdy|yo|greetings)(?:\s+(?:there|bot|everyone))?$/,
-  /^good\s+(?:morning|afternoon|evening)$/,
-  /^(?:thanks?|thank\s+you|thx|ty)(?:\s+(?:a\s+lot|very\s+much))?$/,
-  /^(?:ok(?:ay)?|sure|yes|no|yep|nope|alright|cool|great|nice|got it|bye|goodbye|see you)(?:\s+(?:thanks?|thank\s+you))?$/,
-  /^(?:how are you|how'?s it going|what'?s up|sup)$/,
-] as const;
-
-function normalizeTrivialText(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[!?.,;:'"()[\]{}<>/\\|_+*=~`^$%#@&-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/**
- * Greetings and tiny acknowledgements should not pull Knowledge Base content
- * into the AI context. Real short questions ("price", "hours") still search.
- */
-export function isTrivialKnowledgeQuery(text: string): boolean {
-  const normalized = normalizeTrivialText(text);
-  if (normalized.length <= 1) return true;
-  return TRIVIAL_QUERY_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
 export function knowledgeSearchFailureReason(error: unknown): string {
@@ -111,15 +82,6 @@ export async function searchKnowledgeBase(
   if (!access.allowed) throw new KnowledgeBaseAccessError(access);
 
   const text = query.trim();
-  if (!text || isTrivialKnowledgeQuery(text)) {
-    return {
-      provider: null,
-      model: null,
-      threshold: null,
-      skipped: true,
-      chunks: [],
-    };
-  }
 
   const resolvedProvider = resolveAiAccess(
     bot.aiAccess,
@@ -152,7 +114,6 @@ export async function searchKnowledgeBase(
       provider: resolvedProvider,
       model: resolvedModel,
       threshold: knowledgeRelevanceThreshold(resolvedProvider),
-      skipped: false,
       chunks: [],
     };
   }
@@ -211,7 +172,6 @@ export async function searchKnowledgeBase(
     provider: embedding.provider,
     model: embedding.model,
     threshold,
-    skipped: false,
     chunks,
   };
 }
