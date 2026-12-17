@@ -54,6 +54,12 @@ npm run dev
 
 App: <http://localhost:3000>
 
+**Magic Link demo origin:** set `DEMO_URL` to a separate origin that points to
+the same Next.js app. Locally use `http://127.0.0.1:3000` (the browser treats
+`127.0.0.1` as a different origin than `localhost`); in production use e.g.
+`https://demo.fusionbotai.com`. Generated Magic Link URLs always use
+`DEMO_URL`.
+
 ### AI providers
 
 Every LLM call in the app goes through one interface
@@ -172,7 +178,9 @@ fill the form.
   `httpOnly`, `SameSite=Lax`, `Secure` in production.
 - Role-based access (`admin`, `agency`):
   - `src/proxy.ts` performs optimistic redirects (Next 16's replacement for
-    middleware). It only gates `/dashboard/*`.
+    middleware). It gates `/dashboard/*`, restricts the separate `DEMO_URL`
+    origin to demo pages and public widget endpoints, and redirects old
+    `/demo/*` links from the main origin to `DEMO_URL`.
   - `/login` and `/forgot-password` check the session against the database
     themselves, so a revoked or stale cookie can never bounce a visitor
     between `/login` and `/dashboard`.
@@ -775,27 +783,34 @@ Products are never stored here — Stripe is the source of products.
 ### Magic Link
 
 - Enter a website URL (`http://` or `https://`) and click **Generate link**.
-- The link opens `/demo/[token]`: the target website fills the page in an
-  iframe and this chatbot's widget is injected on top using `/widget.js`.
+- Generated links use **`DEMO_URL`** (e.g. `https://demo.fusionbotai.com`, or
+  `http://127.0.0.1:3000` locally), a separate origin from the dashboard's
+  `APP_URL`. Both hostnames point at the same Next.js app; `src/proxy.ts`
+  restricts the demo host to `/demo/*`, `/widget.js`, `/fonts/*`, `/uploads/*`,
+  `/_next/static/*`, `/chatbot/*`, `/widget/*`, `/api/widget/*`, `/api/chat*`
+  and `/api/realtime/visitor` — no dashboard, auth or private API routes.
+- Dashboard session cookies are host-only (no `Domain` attribute), so the demo
+  origin can never receive or read them. Old `/demo/...` links on the main
+  origin redirect to `DEMO_URL`.
 - Links are signed with HMAC-SHA256 over the link id, bot id and target URL
-  (using `SESSION_SECRET`) and stored in `MagicLink`. The page looks up the
+  (using `SESSION_SECRET`) and stored in `MagicLink`. The demo page looks up the
   exact token and verifies the signature, so a link can't be edited to show
   another bot, and deleting it revokes it immediately.
-- Before rendering, the page probes the target with `fetchPublic`
-  (`src/lib/embed-check.ts`). If the site allows framing, it is shown directly
-  in an iframe.
+- The demo page is served as a raw HTML response so the site's scripts run
+  normally. It probes the target with `fetchPublic` (`src/lib/embed-check.ts`);
+  if the site allows framing, the target fills the page in a normal iframe with
+  the widget injected on top using `/widget.js`.
 - If `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the server
-  fetches the page HTML for a safe proxy fallback (`src/lib/magic-preview.ts`):
-  same SSRF guard as link previews, `http`/`https` only, 10 s timeout, 5 MB
-  body cap, max 3 redirects. The HTML gets `<base href="…">` at the top of
-  `<head>` and blocking `http-equiv` CSP/X-Frame-Options meta tags are removed,
-  then renders in an iframe via `srcdoc` with sandbox
-  `allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox` and
-  **without** `allow-same-origin`. Successful HTML is cached in memory for 10
-  minutes per URL. A dismissible banner at the top reads
-  **"Demo preview of {site} with {bot name}. Some parts of the site may not
-  work in preview."** The bot widget is always injected on the outer demo page,
-  never inside the proxied HTML.
+  fetches the page HTML (`src/lib/magic-preview.ts`) with the same SSRF guard
+  as link previews, `http`/`https` only, 10 s timeout, 5 MB body cap and max 3
+  redirects. The HTML gets `<base href="…">` at the top of `<head>` so relative
+  images, CSS, scripts and links load from the original site, and blocking
+  `http-equiv` CSP/X-Frame-Options meta tags are removed. That HTML is rendered
+  directly in the demo page (not inside a sandboxed iframe) so the site's own
+  scripts execute, with the dismissible top banner **"Demo preview of {site}
+  with {bot name}. Some parts of the site may not work in preview."** and the
+  bot widget injected on top. Successful HTML is cached in memory for 10
+  minutes per URL.
 - If the proxied fetch fails (site down, blocked by SSRF guard, non-HTML, too
   large or timed out), the friendly placeholder shows the site name, the note
   **"This site can't be previewed live"**, an explanation, an **Open in a new
@@ -1027,6 +1042,13 @@ reuses `Bot.color`).
   point to the app. Stripe webhooks require a public `https://` URL (ngrok in
   development or the production domain); with an `http://` `APP_URL`,
   Connections shows a warning and no webhook endpoint is created.
+- `DEMO_URL` must be a separate origin pointing at the same Next.js app for
+  Magic Link demo pages (production e.g. `https://demo.fusionbotai.com`, local
+  `http://127.0.0.1:3000`). Point the subdomain through the same reverse proxy
+  and keep `APP_URL` as the dashboard origin. Proxied demo pages execute the
+  target site's scripts on this dedicated origin, which serves only demo pages
+  and public widget endpoints; the dashboard session cookie is host-only and
+  never sent to `DEMO_URL`.
 - `npm audit` currently reports advisories in Prisma **CLI** dev dependencies
   (`@prisma/config` → `effect`, `deepmerge-ts`). The generated
   `@prisma/client` runtime used by the app is unaffected; fixing them requires

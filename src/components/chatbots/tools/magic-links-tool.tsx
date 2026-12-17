@@ -10,12 +10,12 @@ import {
   smallButtonClass,
 } from "@/components/flows/ui";
 import { toastSuccess } from "@/lib/toast";
-import { useOrigin } from "@/lib/use-origin";
 
 type MagicLink = {
   id: string;
   targetUrl: string;
   token: string;
+  demoUrl: string;
   createdAt: string;
   lastOpenedAt: string | null;
 };
@@ -49,7 +49,6 @@ function formatDate(value: string): string {
 }
 
 export function MagicLinksTool({ botId }: { botId: string }) {
-  const origin = useOrigin();
   const [links, setLinks] = useState<MagicLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [url, setUrl] = useState("");
@@ -169,8 +168,7 @@ export function MagicLinksTool({ botId }: { botId: string }) {
   }
 
   async function copyLink(link: MagicLink) {
-    const demoUrl = `${origin}/demo/${link.token}`;
-    const copied = await copyText(demoUrl);
+    const copied = await copyText(link.demoUrl);
     if (!copied) {
       setError("Could not copy the link. Copy it manually from below.");
       return;
@@ -250,7 +248,7 @@ export function MagicLinksTool({ botId }: { botId: string }) {
         ) : (
           <ul className="space-y-2">
             {links.map((link) => {
-              const demoUrl = `${origin}/demo/${link.token}`;
+              const demoUrl = link.demoUrl;
               return (
                 <li
                   key={link.id}

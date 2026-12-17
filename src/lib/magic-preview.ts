@@ -206,9 +206,9 @@ function rewriteProxiedHtml(html: string, originalUrl: string): string {
 }
 
 /**
- * Fetches a page that blocks iframes so the Magic Link demo can render it in
- * a sandboxed srcdoc iframe. Uses the same SSRF guard as link previews.
- * Successful HTML is cached for 10 minutes per URL.
+ * Fetches a page that blocks iframes so the Magic Link demo can render its
+ * HTML directly on the separate DEMO_URL origin. Uses the same SSRF guard as
+ * link previews. Successful HTML is cached for 10 minutes per URL.
  */
 export async function fetchProxiedPreview(
   targetUrl: string,

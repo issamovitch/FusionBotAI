@@ -76,6 +76,8 @@ export async function verifySessionToken(
 }
 
 export function sessionCookieOptions() {
+  // Intentionally no `domain` attribute: the dashboard cookie stays host-only
+  // so the separate DEMO_URL origin can never receive or read it.
   return {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

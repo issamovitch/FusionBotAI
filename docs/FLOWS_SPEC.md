@@ -301,20 +301,22 @@ Each chatbot's Tools tab has eight sections: Magic Link, QR Code, Chatbot Menu, 
 Business Hours, Proactive Greeting, Export and Logs. Products are not stored in FusionBot; Stripe
 remains the source of products.
 
-- **Magic Link:** enter an `http`/`https` website URL and generate a signed link. `/demo/[token]`
-  shows the target site full-screen in an iframe with the bot's widget injected on top. The token is
-  signed over the link id, bot id and URL (HMAC-SHA256 with `SESSION_SECRET`) and checked against the
-  stored `MagicLink` row, so it can't be edited to show another bot and deleting it revokes it. When
-  `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the server fetches the page HTML through
-  the SSRF-guarded public fetcher (http/https, 10 s timeout, 5 MB cap, max 3 redirects), inserts
-  `<base href>` at the top of `<head>`, removes blocking `meta http-equiv` CSP/X-Frame-Options tags,
-  and renders it in a `srcdoc` iframe sandboxed with `allow-scripts allow-forms allow-popups
-  allow-popups-to-escape-sandbox` but without `allow-same-origin`. Fetched HTML is cached for 10
-  minutes per URL; the widget stays on the outer demo page with a dismissible top banner ("Demo
-  preview of {site} with {bot name}. Some parts of the site may not work in preview."). If the proxied
-  fetch fails (site down, blocked, not HTML, too large, timed out), the friendly placeholder with the
-  site name, "This site can't be previewed live" and an open-in-new-tab button is shown. The list
-  supports copy, open and delete.
+- **Magic Link:** enter an `http`/`https` website URL and generate a signed link using **`DEMO_URL`**
+  (separate origin, e.g. `http://127.0.0.1:3000` locally / `https://demo.fusionbotai.com` in
+  production). The demo origin is restricted by `src/proxy.ts` to `/demo/*` and public widget
+  endpoints only (no dashboard, auth or private APIs), and the dashboard session cookie is host-only.
+  The token is signed over the link id, bot id and URL (HMAC-SHA256 with `SESSION_SECRET`) and checked
+  against the stored `MagicLink` row, so it can't be edited to show another bot and deleting it
+  revokes it. If the site allows framing, it is shown full-screen in a normal iframe with the widget
+  injected on top. When `X-Frame-Options` or CSP `frame-ancestors` blocks framing, the server fetches
+  the page HTML through the SSRF-guarded public fetcher (http/https, 10 s timeout, 5 MB cap, max 3
+  redirects), inserts `<base href>` at the top of `<head>`, removes blocking `meta http-equiv`
+  CSP/X-Frame-Options tags, and returns that HTML directly on the demo page so the site's own scripts
+  run normally, with the widget and a dismissible top banner ("Demo preview of {site} with {bot name}.
+  Some parts of the site may not work in preview.") injected at the end. Fetched HTML is cached for 10
+  minutes per URL. If the proxied fetch fails (site down, blocked, not HTML, too large, timed out),
+  the friendly fallback card with the site name, "This site can't be previewed live" and an
+  open-in-new-tab button is shown. The list supports copy, open and delete.
 - **QR Code:** choose the target (widget page `/widget/[publicId]` or full-screen chatbot
   `/chatbot/[publicId]`), size (128/256/384/512 px), foreground and background colors, and preview.
   Download PNG or SVG. Encoding is local in `src/lib/qr.ts` (no dependency).

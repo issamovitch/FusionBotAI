@@ -6,6 +6,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
+import { demoBaseUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 
 const TOKEN_VERSION = "v1";
@@ -73,9 +74,15 @@ export type MagicLinkRow = {
   id: string;
   targetUrl: string;
   token: string;
+  /** Full shareable link on the separate DEMO_URL origin. */
+  demoUrl: string;
   createdAt: string;
   lastOpenedAt: string | null;
 };
+
+export function demoLinkUrl(token: string): string {
+  return `${demoBaseUrl()}/demo/${encodeURIComponent(token)}`;
+}
 
 export function toMagicLinkRow(link: {
   id: string;
@@ -88,6 +95,7 @@ export function toMagicLinkRow(link: {
     id: link.id,
     targetUrl: link.targetUrl,
     token: link.token,
+    demoUrl: demoLinkUrl(link.token),
     createdAt: link.createdAt.toISOString(),
     lastOpenedAt: link.lastOpenedAt?.toISOString() ?? null,
   };
