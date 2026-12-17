@@ -248,7 +248,8 @@ export function ChatbotView({
     type: "code" | "share";
     title: string;
     description: string;
-    value: string;
+    value?: string;
+    links?: Array<{ label: string; value: string; openHref?: string }>;
     openHref?: string;
   } | null>(null);
 
@@ -265,13 +266,24 @@ export function ChatbotView({
 
   function openShare() {
     const origin = window.location.origin;
+    const publicId = encodeURIComponent(bot.publicId);
     setDialog({
       type: "share",
       title: "Share this chatbot",
       description:
-        "Anyone with this link can open the chatbot on a full-screen page.",
-      value: `${origin}/chatbot/${bot.publicId}`,
-      openHref: `/chatbot/${bot.publicId}`,
+        "Use the widget page for the floating chat bubble, or the full-screen page for the chatbot alone.",
+      links: [
+        {
+          label: "Widget page",
+          value: `${origin}/widget/${publicId}`,
+          openHref: `/widget/${publicId}`,
+        },
+        {
+          label: "Full-screen chatbot",
+          value: `${origin}/chatbot/${publicId}`,
+          openHref: `/chatbot/${publicId}`,
+        },
+      ],
     });
   }
 
@@ -413,6 +425,7 @@ export function ChatbotView({
           title={dialog.title}
           description={dialog.description}
           value={dialog.value}
+          links={dialog.links}
           openHref={dialog.openHref}
           onClose={() => setDialog(null)}
         />
