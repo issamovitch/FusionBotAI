@@ -32,11 +32,15 @@ export async function register() {
   }
 
   try {
-    const { processKnowledgeFile, recoverStuckKnowledgeFiles } = await import(
-      "@/lib/knowledge/process"
-    );
+    const {
+      processKnowledgeFile,
+      recoverStuckKnowledgeFiles,
+      requeueOutdatedKnowledgeFiles,
+    } = await import("@/lib/knowledge/process");
     const recovery = await recoverStuckKnowledgeFiles();
-    for (const fileId of recovery.requeuedIds) {
+    const outdatedIds = await requeueOutdatedKnowledgeFiles();
+    const requeuedIds = [...recovery.requeuedIds, ...outdatedIds];
+    for (const fileId of requeuedIds) {
       void processKnowledgeFile(fileId).catch((error) => {
         console.error(
           `[startup] could not requeue Knowledge Base file ${fileId}:`,
@@ -44,9 +48,9 @@ export async function register() {
         );
       });
     }
-    if (recovery.requeuedIds.length > 0 || recovery.failedCount > 0) {
+    if (requeuedIds.length > 0 || recovery.failedCount > 0) {
       console.log(
-        `[startup] Knowledge Base recovery: ${recovery.requeuedIds.length} requeued, ${recovery.failedCount} marked failed`,
+        `[startup] Knowledge Base recovery: ${requeuedIds.length} requeued (${outdatedIds.length} outdated index), ${recovery.failedCount} marked failed`,
       );
     }
   } catch (error) {

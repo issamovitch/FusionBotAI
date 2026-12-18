@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 
 import { toVectorLiteral } from "@/lib/ai/embeddings";
 import { logBotEvent, sanitizeLogMessage } from "@/lib/bot-logs";
-import { chunkText } from "@/lib/crawl/chunk";
 import { db } from "@/lib/db";
 import {
+  KB_INDEX_VERSION,
   KB_VECTOR_DIMENSIONS,
   knowledgeFileKindFromName,
 } from "@/lib/knowledge/config";
@@ -15,6 +15,7 @@ import {
   KnowledgeBaseAccessError,
   knowledgeBaseAccess,
 } from "@/lib/knowledge/access";
+import { chunkKnowledgeText } from "@/lib/knowledge/chunk";
 import { embedKnowledgeTexts } from "@/lib/knowledge/embeddings";
 import {
   KnowledgeExtractionError,
@@ -27,8 +28,6 @@ import {
 } from "@/lib/knowledge/rows";
 import { readKnowledgeUpload } from "@/lib/knowledge/storage";
 
-const CHUNK_TARGET_TOKENS = 800;
-const CHUNK_OVERLAP_TOKENS = 100;
 const INSERT_BATCH_SIZE = 100;
 export const STUCK_PROCESSING_MS = 10 * 60 * 1000;
 export const PROCESSING_INTERRUPTED_MESSAGE =
@@ -97,6 +96,45 @@ export async function markBotKnowledgeFilesProcessing(
 }
 
 /**
+ * Finds ready files for a bot (or every bot when omitted) that were indexed
+ * with an older chunking/keyword format and marks them Processing. Returns
+ * the file ids that were actually claimed so callers can start processing.
+ */
+export async function requeueOutdatedKnowledgeFiles(
+  botId?: string,
+): Promise<string[]> {
+  const outdated = await db.knowledgeFile.findMany({
+    where: {
+      ...(botId ? { botId } : {}),
+      status: "ready",
+      indexVersion: { lt: KB_INDEX_VERSION },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+
+  const claimedIds: string[] = [];
+  for (const file of outdated) {
+    const updated = await db.knowledgeFile.updateMany({
+      where: {
+        id: file.id,
+        status: "ready",
+        indexVersion: { lt: KB_INDEX_VERSION },
+      },
+      data: {
+        status: "processing",
+        error: null,
+        processedAt: null,
+        processingStartedAt: new Date(),
+        processingAttempts: 1,
+      },
+    });
+    if (updated.count > 0) claimedIds.push(file.id);
+  }
+  return claimedIds;
+}
+
+/**
  * Extracts, chunks, embeds and saves one Knowledge Base file. Intended to run
  * in the background via Next `after()`, never inside the upload request.
  */
@@ -150,10 +188,7 @@ export async function processKnowledgeFile(fileId: string): Promise<void> {
       throw new KnowledgeExtractionError("No text found in this file");
     }
 
-    const chunks = chunkText(text, {
-      targetTokens: CHUNK_TARGET_TOKENS,
-      overlapTokens: CHUNK_OVERLAP_TOKENS,
-    });
+    const chunks = chunkKnowledgeText(text);
     if (chunks.length === 0) {
       throw new KnowledgeExtractionError("No text found in this file");
     }
@@ -200,6 +235,7 @@ export async function processKnowledgeFile(fileId: string): Promise<void> {
             status: "ready",
             error: null,
             chunkCount: chunks.length,
+            indexVersion: KB_INDEX_VERSION,
             embeddingProvider: embedding.provider,
             embeddingModel: embedding.model,
             processedAt: new Date(),

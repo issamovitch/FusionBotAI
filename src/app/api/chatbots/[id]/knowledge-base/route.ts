@@ -12,6 +12,7 @@ import {
 import {
   processKnowledgeFile,
   recoverStuckKnowledgeFiles,
+  requeueOutdatedKnowledgeFiles,
 } from "@/lib/knowledge/process";
 import {
   KNOWLEDGE_FILE_SELECT,
@@ -47,6 +48,12 @@ export async function GET(_request: Request, { params }: Params) {
   const recovery = await recoverStuckKnowledgeFiles();
   for (const stuckId of recovery.requeuedIds) {
     after(() => processKnowledgeFile(stuckId));
+  }
+
+  // Re-index files created before the current chunking/keyword format.
+  const outdatedIds = await requeueOutdatedKnowledgeFiles(botId);
+  for (const outdatedId of outdatedIds) {
+    after(() => processKnowledgeFile(outdatedId));
   }
 
   const files = await db.knowledgeFile.findMany({

@@ -9,7 +9,10 @@ import { logBotEvent, sanitizeLogMessage } from "@/lib/bot-logs";
 import { db } from "@/lib/db";
 import {
   KB_EMBEDDING_MODELS,
+  KB_KEYWORD_CANDIDATE_LIMIT,
+  KB_RRF_K,
   KB_SEARCH_LIMIT,
+  KB_VECTOR_CANDIDATE_LIMIT,
   knowledgeRelevanceThreshold,
 } from "@/lib/knowledge/config";
 import {
@@ -27,8 +30,21 @@ export type KnowledgeSearchChunk = {
   fileName: string;
   content: string;
   /** Cosine similarity between the question and the chunk (higher is closer). */
-  score: number;
-  /** True when the score meets the provider's relevance threshold. */
+  vectorScore: number;
+  /** Position in the top vector matches (1-based), or null if not in that list. */
+  vectorRank: number | null;
+  /** Position in the top keyword matches (1-based), or null when no keyword match. */
+  keywordRank: number | null;
+  /** ts_rank_cd keyword score, or null when the chunk was not a keyword match. */
+  keywordScore: number | null;
+  /** Reciprocal Rank Fusion score across the vector and keyword lists. */
+  rrfScore: number;
+  /** Final merged position after RRF (1-based). */
+  rank: number;
+  /**
+   * True when the chunk would be sent to the AI. Vector-only matches must meet
+   * the provider's threshold floor; any keyword match skips the threshold.
+   */
   passesThreshold: boolean;
 };
 
@@ -36,9 +52,32 @@ export type KnowledgeSearchResult = {
   provider: AiProviderName | null;
   model: string | null;
   threshold: number | null;
-  /** Top chunks, ordered by similarity, including ones below the threshold. */
+  /**
+   * Top merged chunks after RRF, including chunks below the threshold floor
+   * (those have passesThreshold false and are not sent to the AI).
+   */
   chunks: KnowledgeSearchChunk[];
 };
+
+function numericValue(value: number | string | bigint | null | undefined): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+/**
+ * Creates a tsquery with OR between every lexeme. Lexemes come from
+ * to_tsvector('simple', ...), so they are already normalized tokens.
+ */
+function buildOrTsQuery(lexemes: string[]): string {
+  return lexemes
+    .map((lexeme) => `'${lexeme.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`)
+    .join(" | ");
+}
 
 export function emptyKnowledgeSearchResult(): KnowledgeSearchResult {
   return {
@@ -66,13 +105,17 @@ export function knowledgeSearchFailureReason(error: unknown): string {
 }
 
 /**
- * Searches Ready Knowledge Base chunks using pgvector cosine distance.
+ * Hybrid Knowledge Base search over Ready chunks: pgvector cosine search plus
+ * Postgres full-text keyword search ('simple' config), fused with Reciprocal
+ * Rank Fusion.
  *
  * Only files embedded with the bot's current provider and model are eligible,
- * so old embeddings are never mixed with a new provider. Returns the top
- * chunks ordered by score, with a pass/fail flag against the provider's
- * threshold. Throws on failures; chat callers use `retrieveKnowledgeForMessage`
- * so a search failure never breaks the conversation.
+ * so old embeddings are never mixed with a new provider. Each arm returns its
+ * top candidates; keyword terms that appear in more than half of the bot's
+ * searchable chunks are ignored so common words do not match everything.
+ * The threshold floor applies only to vector-only results; keyword matches
+ * always pass. Throws on failures; chat callers use
+ * `retrieveKnowledgeForMessage` so a search failure never breaks the chat.
  */
 export async function searchKnowledgeBase(
   bot: KnowledgeSearchBot,
@@ -129,7 +172,8 @@ export async function searchKnowledgeBase(
   const threshold = knowledgeRelevanceThreshold(embedding.provider);
   const vectorLiteral = toVectorLiteral(vector);
 
-  const rows = await db.$queryRaw<
+  // Vector arm: top candidates by cosine distance, before threshold filtering.
+  const vectorPromise = db.$queryRaw<
     Array<{
       id: string;
       fileId: string;
@@ -151,22 +195,163 @@ export async function searchKnowledgeBase(
       AND kf."embeddingProvider" = ${embedding.provider}
       AND kf."embeddingModel" = ${embedding.model}
     ORDER BY kc."embedding" <=> ${vectorLiteral}::vector ASC
-    LIMIT ${KB_SEARCH_LIMIT}
+    LIMIT ${KB_VECTOR_CANDIDATE_LIMIT}
   `);
 
-  const chunks = rows.map((row) => {
-    const numericScore =
-      typeof row.score === "number" ? row.score : Number(row.score);
-    const score = Number.isFinite(numericScore) ? numericScore : 0;
-    return {
+  // Keyword arm preparation: get the visitor's lexemes and how many of the
+  // bot's searchable chunks contain each one. Words present in more than half
+  // the chunks are ignored.
+  const termStatsPromise = db.$queryRaw<
+    Array<{
+      lexeme: string;
+      totalChunks: number | string | bigint | null;
+      chunkFrequency: number | string | bigint | null;
+    }>
+  >(Prisma.sql`
+    WITH corpus AS (
+      SELECT kc."id", kc."contentTsv"
+      FROM "KnowledgeChunk" kc
+      INNER JOIN "KnowledgeFile" kf ON kf."id" = kc."fileId"
+      WHERE kf."botId" = ${bot.id}
+        AND kf."status" = 'ready'
+        AND kf."embeddingProvider" = ${embedding.provider}
+        AND kf."embeddingModel" = ${embedding.model}
+    ),
+    terms AS (
+      SELECT DISTINCT t.lexeme AS lexeme
+      FROM unnest(
+        tsvector_to_array(to_tsvector('simple', ${text}::text))
+      ) AS t(lexeme)
+    )
+    SELECT
+      terms.lexeme,
+      (SELECT count(*)::int FROM corpus) AS "totalChunks",
+      (
+        SELECT count(*)::int
+        FROM corpus c
+        WHERE c."contentTsv" @@ plainto_tsquery('simple', terms.lexeme)
+      ) AS "chunkFrequency"
+    FROM terms
+    WHERE terms.lexeme <> ''
+  `);
+
+  const [vectorRows, termRows] = await Promise.all([
+    vectorPromise,
+    termStatsPromise,
+  ]);
+
+  const totalChunks =
+    termRows.length > 0 ? numericValue(termRows[0].totalChunks) : 0;
+  const allowedLexemes = termRows
+    .filter((row) => {
+      const frequency = numericValue(row.chunkFrequency);
+      return (
+        totalChunks > 0 &&
+        row.lexeme.trim().length > 0 &&
+        frequency * 2 <= totalChunks
+      );
+    })
+    .map((row) => row.lexeme);
+
+  let keywordRows: Array<{
+    id: string;
+    fileId: string;
+    fileName: string;
+    content: string;
+    keywordScore: number | string | null;
+    vectorScore: number | string | null;
+  }> = [];
+
+  if (allowedLexemes.length > 0) {
+    const tsQuery = buildOrTsQuery(allowedLexemes);
+    keywordRows = await db.$queryRaw<
+      Array<{
+        id: string;
+        fileId: string;
+        fileName: string;
+        content: string;
+        keywordScore: number | string | null;
+        vectorScore: number | string | null;
+      }>
+    >(Prisma.sql`
+      SELECT
+        kc."id",
+        kc."fileId",
+        kf."name" AS "fileName",
+        kc."content",
+        ts_rank_cd(kc."contentTsv", q."query") AS "keywordScore",
+        1 - (kc."embedding" <=> ${vectorLiteral}::vector) AS "vectorScore"
+      FROM "KnowledgeChunk" kc
+      INNER JOIN "KnowledgeFile" kf ON kf."id" = kc."fileId"
+      CROSS JOIN (SELECT to_tsquery('simple', ${tsQuery}::text) AS "query") q
+      WHERE kf."botId" = ${bot.id}
+        AND kf."status" = 'ready'
+        AND kf."embeddingProvider" = ${embedding.provider}
+        AND kf."embeddingModel" = ${embedding.model}
+        AND kc."contentTsv" @@ q."query"
+      ORDER BY ts_rank_cd(kc."contentTsv", q."query") DESC, kc."id" ASC
+      LIMIT ${KB_KEYWORD_CANDIDATE_LIMIT}
+    `);
+  }
+
+  type MergedChunk = Omit<KnowledgeSearchChunk, "rank" | "passesThreshold">;
+  const merged = new Map<string, MergedChunk>();
+
+  vectorRows.forEach((row, index) => {
+    const rank = index + 1;
+    merged.set(row.id, {
       id: row.id,
       fileId: row.fileId,
       fileName: row.fileName,
       content: row.content,
-      score,
-      passesThreshold: score >= threshold,
-    };
+      vectorScore: numericValue(row.score),
+      vectorRank: rank,
+      keywordRank: null,
+      keywordScore: null,
+      rrfScore: 1 / (KB_RRF_K + rank),
+    });
   });
+
+  keywordRows.forEach((row, index) => {
+    const rank = index + 1;
+    const contribution = 1 / (KB_RRF_K + rank);
+    const keywordScore = numericValue(row.keywordScore);
+    const existing = merged.get(row.id);
+    if (existing) {
+      existing.keywordRank = rank;
+      existing.keywordScore = keywordScore;
+      existing.rrfScore += contribution;
+      return;
+    }
+    merged.set(row.id, {
+      id: row.id,
+      fileId: row.fileId,
+      fileName: row.fileName,
+      content: row.content,
+      vectorScore: numericValue(row.vectorScore),
+      vectorRank: null,
+      keywordRank: rank,
+      keywordScore,
+      rrfScore: contribution,
+    });
+  });
+
+  const sorted = [...merged.values()].sort(
+    (a, b) =>
+      b.rrfScore - a.rrfScore ||
+      b.vectorScore - a.vectorScore ||
+      (b.keywordScore ?? 0) - (a.keywordScore ?? 0) ||
+      a.id.localeCompare(b.id),
+  );
+
+  const chunks: KnowledgeSearchChunk[] = sorted
+    .slice(0, KB_SEARCH_LIMIT)
+    .map((chunk, index) => ({
+      ...chunk,
+      rank: index + 1,
+      passesThreshold:
+        chunk.keywordRank !== null || chunk.vectorScore >= threshold,
+    }));
 
   return {
     provider: embedding.provider,
@@ -234,7 +419,7 @@ export function buildKnowledgeSystemInstruction(
 
   const priority = [
     "Knowledge Base:",
-    "Use the excerpts below only when they help answer the visitor's message. Do not mention the Knowledge Base or sources unless the visitor asks.",
+    "Use the excerpts below only when they help answer the visitor's message. If an excerpt does not answer the visitor's question, ignore it. Do not mention the Knowledge Base or sources unless the visitor asks.",
     "Answer priority:",
     "1. Follow the chatbot's system instructions above first.",
     "2. If the system instructions do not answer the visitor's question, use the Knowledge Base excerpts below.",

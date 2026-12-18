@@ -272,6 +272,8 @@ model KnowledgeFile {
   /// 1 = initial run, 2 = requeued once after being stuck.
   processingAttempts Int      @default(0)
   chunkCount        Int       @default(0)
+  /// Version of the chunking + keyword indexing format that produced the chunks.
+  indexVersion      Int       @default(0)
   /// Provider/model that embedded this file's chunks at 1024 dimensions.
   embeddingProvider String?
   embeddingModel    String?
@@ -295,6 +297,8 @@ model KnowledgeChunk {
   chunkIndex Int
   content    String
   embedding  Unsupported("vector(1024)")
+  /// Generated tsvector using the language-neutral "simple" configuration.
+  contentTsv Unsupported("tsvector")?
   createdAt  DateTime                    @default(now())
 
   file KnowledgeFile @relation(fields: [fileId], references: [id], onDelete: Cascade)

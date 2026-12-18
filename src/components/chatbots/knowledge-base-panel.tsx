@@ -51,7 +51,12 @@ type SearchChunk = {
   fileId: string;
   fileName: string;
   content: string;
-  score: number;
+  vectorScore: number;
+  vectorRank: number | null;
+  keywordRank: number | null;
+  keywordScore: number | null;
+  rrfScore: number;
+  rank: number;
   passesThreshold: boolean;
 };
 
@@ -584,8 +589,9 @@ export function KnowledgeBasePanel({ botId }: { botId: string }) {
           <div>
             <h3 className="text-sm font-semibold text-zinc-800">Test search</h3>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Ask a question to see the matching chunks, their relevance scores
-              and which ones would be sent to the AI.
+              Ask a question to see the top chunks from hybrid search (vector +
+              keyword), their scores, merged rank and which ones would be sent
+              to the AI.
             </p>
           </div>
           <form
@@ -623,9 +629,9 @@ export function KnowledgeBasePanel({ botId }: { botId: string }) {
                 <span>
                   Top {KB_SEARCH_LIMIT} chunks
                   {typeof searchResult.threshold === "number"
-                    ? ` · relevance threshold ${formatScore(
+                    ? ` · vector threshold floor ${formatScore(
                         searchResult.threshold,
-                      )}`
+                      )} (keyword matches skip the floor)`
                     : ""}
                 </span>
                 {searchResult.provider ? (
@@ -659,9 +665,28 @@ export function KnowledgeBasePanel({ botId }: { botId: string }) {
                           >
                             {chunk.fileName}
                           </p>
-                          <p className="mt-0.5 text-[11px] text-zinc-500">
-                            Relevance score {formatScore(chunk.score)}
-                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500">
+                            <span>
+                              Merged rank #{chunk.rank}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              Vector score {formatScore(chunk.vectorScore)}
+                              {chunk.vectorRank !== null
+                                ? ` (#${chunk.vectorRank})`
+                                : ""}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {chunk.keywordRank !== null
+                                ? `Keyword rank #${chunk.keywordRank} (score ${formatScore(
+                                    chunk.keywordScore ?? 0,
+                                  )})`
+                                : "No keyword match"}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>RRF {formatScore(chunk.rrfScore)}</span>
+                          </div>
                         </div>
                         <span
                           className={
@@ -671,8 +696,8 @@ export function KnowledgeBasePanel({ botId }: { botId: string }) {
                           }
                         >
                           {chunk.passesThreshold
-                            ? "Pass — would be sent to AI"
-                            : "Fail — not sent to AI"}
+                            ? "Sent to AI"
+                            : "Not sent to AI (below vector floor)"}
                         </span>
                       </div>
                       <p className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-700">
